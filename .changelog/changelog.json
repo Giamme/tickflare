@@ -1,6 +1,63 @@
 {
   "versions": [
     {
+      "version": "0.4.0",
+      "date": "2026-12-22",
+      "summary": "",
+      "entries": [
+        {
+          "type": "added",
+          "text": "Views can have a version: override `viewVersion(player)` to return a number or string that changes whenever that player's view would, and the room skips players whose view has the version they were last sent, without calling their `view()` or comparing anything. Measured locally with 1,000 players, a tick took a quarter of the time when nothing moved and three quarters when one unit in a hundred did; where everything moves on every tick, it saves nothing. See [Views that did not change](https://tickflare.gridpaper.dev/guide/state-and-views#views-that-did-not-change).",
+          "breaking": false,
+          "audience": "user",
+          "highlight": false,
+          "commits": [
+            "c6f1fca"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "`LockstepClient.turnProgress()` says how far the game is from one turn to the next, for drawing units smoothly between turns. It keeps the pace the client plays turns at: twice as fast while it plays off turns that arrived in a bunch, and waiting while one is late. The guide has the recipe, and how to answer a click while its order waits for a turn. See [Drawing between turns](https://tickflare.gridpaper.dev/guide/lockstep#drawing-between-turns).",
+          "breaking": false,
+          "audience": "user",
+          "highlight": false,
+          "commits": [
+            "c232b90"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Relay rooms, for a mod of an existing game or any game that a player hosts: extend `RelayRoom`, and the room passes binary packets between the host and the other players without reading them. It keeps track of who the host is, waits for one who drops and then passes the role on, and gives every connection a number so that both ends know when a stream starts over. `RelayClient` is the browser and Node client, and the protocol describes the frames for other languages. See [Relay rooms](https://tickflare.gridpaper.dev/guide/relay).",
+          "breaking": false,
+          "audience": "user",
+          "highlight": true,
+          "commits": [
+            "154e0b2"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Relay rooms keep saves of the world in R2: the host uploads one with `RelayClient.save`, and whoever hosts next downloads it with `load`, straight to and from the bucket. Give the room its `saves` to turn it on. Only the host may save, a save that is not complete when the role passes on is dropped, and the client checks that what it downloads is what was uploaded. See [Saves](https://tickflare.gridpaper.dev/guide/relay#saves).",
+          "breaking": false,
+          "audience": "user",
+          "highlight": false,
+          "commits": [
+            "1355864"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Clients for relay rooms in Java and in C++, for mods of games written in either. The Java one needs Java 17 and nothing else, and uploads and downloads saves too; the C++ one is a header with no dependencies that takes any WebSocket, and a second one that brings libwebsockets. The same guide page says how to write a client in another language, and has a Worker to test it against. See [Clients in other languages](https://tickflare.gridpaper.dev/guide/native-clients).",
+          "breaking": false,
+          "audience": "user",
+          "highlight": false,
+          "commits": [
+            "f752f1b"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-11-26",
       "summary": "",
