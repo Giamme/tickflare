@@ -1,3 +1,7 @@
+---
+description: "Timers that survive restarts, one-off messages to players, calls to the outside world, and answering HTTP requests from a room."
+---
+
 # Timers, messages and async work
 
 Hooks are synchronous and only change the state. This page covers the tools for everything else: doing something later, telling a player something once, talking to the outside world, and answering HTTP requests.

@@ -1,3 +1,7 @@
+---
+description: "How a room remembers its players: seats that outlast a closed tab or a lost connection, joining, leaving, and who is online."
+---
+
 # Players and seats
 
 A player in a room holds a **seat**. The seat is what the room remembers about them between connections: a player who closes the tab, loses their signal or reloads the page still has their seat, and comes back to it with the current state. A connection is just how a seated player is reached at the moment.

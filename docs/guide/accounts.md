@@ -1,3 +1,7 @@
+---
+description: "Guests, sign-up, sessions, password recovery, player data, stats and leaderboards for a multiplayer game, on Cloudflare D1."
+---
+
 # Accounts and player data
 
 `Accounts` is a small player backend on D1. It covers what most games need around their rooms:

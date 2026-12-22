@@ -1,3 +1,7 @@
+---
+description: "Event mode, state sync or lockstep: how each keeps players in step, which games it suits, and what it costs."
+---
+
 # Choosing a mode
 
 Every Tickflare room keeps its players in sync in one of three ways. The room kernel underneath is the same: seats, timers, persistence, identity, matchmaking and results work identically in all three. What differs is when the room runs your code and what it sends.

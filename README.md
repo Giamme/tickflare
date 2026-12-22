@@ -3,15 +3,30 @@
 [![CI](https://github.com/Giamme/tickflare/actions/workflows/ci.yml/badge.svg)](https://github.com/Giamme/tickflare/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/tickflare)](https://www.npmjs.com/package/tickflare)
 
-A multiplayer game framework for Cloudflare Workers and Durable Objects.
+**Multiplayer games on Cloudflare, without running servers.** You write the rules in TypeScript. Tickflare does the connections, the saving, the reconnects, and what each player is allowed to see.
 
-Each room is one Durable Object: a single-threaded, authoritative server with its own storage, placed on Cloudflare's network. Tickflare gives that object a game-shaped API. You write the rules; it handles connections, persistence, reconnects and what each player is allowed to see.
+[![Two browsers in the same arena: dots chase pellets and each other, and both screens agree](https://raw.githubusercontent.com/Giamme/tickflare/main/docs/public/arena.gif)](https://tickflare-arena.gridpaper.dev)
 
-It is aimed at turn-based, card, co-op, `.io`-style and strategy games. Games that need UDP and rollback netcode (shooters, fighting games, sim racing) are out of scope.
+**[Play this one](https://tickflare-arena.gridpaper.dev)** · [Documentation](https://tickflare.gridpaper.dev) · [Getting started](https://tickflare.gridpaper.dev/guide/getting-started) · [More examples](https://tickflare.gridpaper.dev/guide/examples) · [Compared with others](https://tickflare.gridpaper.dev/guide/comparison) · [Changelog](CHANGELOG.md)
 
-**[Documentation](https://tickflare.gridpaper.dev)** · [Getting started](https://tickflare.gridpaper.dev/guide/getting-started) · [Examples to play](https://tickflare.gridpaper.dev/guide/examples) · [Changelog](CHANGELOG.md)
+## Start a game
 
-The guides are also in [`docs/guide`](docs/guide/introduction.md) and read fine on GitHub; the API reference is only on the site.
+```sh
+npx tickflare new my-game
+cd my-game
+npm run dev
+```
+
+Pick real-time, turn-based or lockstep, and open <http://localhost:8787> in two tabs: each is another player. You need Node 22 or later, and a Cloudflare account only to deploy.
+
+## Why Tickflare
+
+- **No servers.** Each room is one [Durable Object](https://developers.cloudflare.com/durable-objects/): a single-threaded, authoritative server with its own storage, made near the player who opens it. A room that is asleep costs nothing, and one that runs costs [under a cent an hour](https://tickflare.gridpaper.dev/guide/costs).
+- **Nothing is lost.** A move is saved before anyone hears about it. A player who reloads, or whose connection drops in the middle of a move, comes back to the same seat, and no command is lost or applied twice.
+- **No peeking.** Each player is sent their own view of the state, so hidden cards and fog of war never reach the wrong browser.
+- **Measured.** Five hundred players in one room, each with their own view, at ten ticks a second, [on Cloudflare's network](https://tickflare.gridpaper.dev/guide/limits#the-same-rooms-on-cloudflare), with the runs that fell short written down too.
+
+It is made for turn-based, card, co-op, `.io`-style and strategy games. Games that need UDP and rollback netcode (shooters, fighting games, sim racing) are out of scope. It is young: [what it does not have](https://tickflare.gridpaper.dev/guide/comparison#what-tickflare-does-not-have) is written down as well.
 
 ## A room
 
@@ -55,7 +70,7 @@ room.on("state", (state) => render(state));
 await room.send({ type: "increment" }); // resolves once applied; rejects with the reason if refused
 ```
 
-The room saves every change before anyone hears about it, rolls back what `reject()` refuses, keeps seats for players who drop, and sends everyone what changed. [Getting started](docs/guide/getting-started.md) builds this into a working game in about ten minutes.
+The room saves every change before anyone hears about it, rolls back what `reject()` refuses, keeps seats for players who drop, and sends everyone what changed. [Getting started](docs/guide/getting-started.md) builds this into a working page by hand, in about ten minutes.
 
 ## What's in it
 
@@ -74,12 +89,13 @@ The room saves every change before anyone hears about it, rolls back what `rejec
 - **[A client](docs/guide/client.md)** for browsers and Node that reconnects on its own, with [no command lost or applied twice](docs/guide/client.md#when-the-connection-drops) on the way, and **[prediction](docs/guide/state-sync.md#showing-a-players-own-moves-at-once)**: a player's own move shows on the click and is corrected by the room. For shots, the room can [judge a command by the tick its player was looking at](docs/guide/state-sync.md#judging-a-command-by-what-its-player-saw).
 - **[Measured on Cloudflare](docs/guide/limits.md#the-same-rooms-on-cloudflare)**: what a room holds, such as five hundred players who each see their own part of the world at ten ticks a second, with every run written down, the ones that fell short included.
 
-## Install
+## Add it to a Worker you have
 
 ```sh
 npm install tickflare
-npm install --save-dev wrangler
 ```
+
+The server side is `tickflare`, the client `tickflare/client`. The guides are also in [`docs/guide`](docs/guide/introduction.md) and read fine on GitHub; for a coding assistant there is [llms.txt](https://tickflare.gridpaper.dev/llms.txt).
 
 Tickflare has not reached 1.0: expect the API to change before it does. The [changelog](CHANGELOG.md) says how versions work until then, and what to change when one breaks something.
 
@@ -97,6 +113,7 @@ npm run dev   # tic-tac-toe on http://localhost:8787
 ```sh
 npm test            # the suite, inside workerd via @cloudflare/vitest-plugin
 npm run typecheck
+npm run check:starter  # makes a game from each template of `tickflare new` and builds it
 npm run build       # dist/ for the tickflare and tickflare/client entry points
 npm run docs:dev    # the documentation site on http://localhost:5173
 ```
@@ -106,6 +123,10 @@ npm run docs:dev    # the documentation site on http://localhost:5173
 Releases are automatic: each change that lands on `main` with a [changelog fragment](CONTRIBUTING.md#what-a-pull-request-needs) is released to npm, with its section in the changelog and a GitHub release.
 
 The documentation lives in [`docs/`](docs): guides in Markdown, and an API reference generated from the doc comments in `src/`. Every export needs a doc comment, or the docs build fails. [`docs.yml`](.github/workflows/docs.yml) builds the site on every change and deploys it to Cloudflare from `main`.
+
+## Help
+
+Ask a question or report a bug in the [issues](https://github.com/Giamme/tickflare/issues). Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. If Tickflare is useful to you, a star helps others find it.
 
 ## Licence
 

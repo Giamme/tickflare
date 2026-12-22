@@ -5,9 +5,14 @@ import { Room, cellOf, reject, shardFor, type Player } from "../../../src/server
 const SIZE = 480;
 /** Units a dot travels per second. */
 const SPEED = 160;
-/** How close a dot must be to eat a pellet. */
-const REACH = 14;
+/** How far from a dot's edge a pellet is eaten. */
+const REACH = 5;
 const PELLETS = 12;
+/** From its middle to its edge, a dot starts at `NARROWEST` and grows as it eats, up to `WIDEST`. */
+const NARROWEST = 9;
+const WIDEST = 30;
+/** How many dots an arena shows at least. Bots make up the number, and leave as players come. */
+const CROWD = 6;
 /** How far past a wall the arena next door can be seen. */
 const MARGIN = 60;
 /** How long a disconnected player's dot stays in the arena. */
@@ -21,6 +26,9 @@ interface Dot {
   ty: number;
   score: number;
   hue: number;
+  name: string;
+  /** Set on the dots the room moves itself. */
+  bot?: true;
 }
 
 // Dots and pellets are keyed by id, not kept in arrays, so a tick sends only
@@ -29,6 +37,7 @@ export interface ArenaState {
   dots: Record<string, Dot>;
   pellets: Record<string, { x: number; y: number }>;
   nextPellet: number;
+  nextBot: number;
   /**
    * Dots of the arenas next door that are close to the shared wall, by that
    * arena's room id. Their positions are in this arena's coordinates, so they
@@ -41,6 +50,7 @@ interface Ghost {
   x: number;
   y: number;
   hue: number;
+  score: number;
 }
 
 export type ArenaCommand = { type: "move"; x: number; y: number };
@@ -49,6 +59,7 @@ export type ArenaCommand = { type: "move"; x: number; y: number };
 interface Luggage {
   score: number;
   hue: number;
+  name: string;
   y: number;
   /** The side of the new arena the dot comes in from. */
   enters: "west" | "east";
@@ -72,7 +83,7 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
   protected override seatTimeoutMs = AWAY_MS;
 
   protected initialState(): ArenaState {
-    return { dots: {}, pellets: {}, nextPellet: 0, ghosts: {} };
+    return { dots: {}, pellets: {}, nextPellet: 0, nextBot: 0, ghosts: {} };
   }
 
   protected parseCommand(raw: unknown): ArenaCommand {
@@ -87,9 +98,7 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
   }
 
   protected override onJoin(player: Player): void {
-    const x = spot();
-    const y = spot();
-    this.state.dots[player.id] = { x, y, tx: x, ty: y, score: 0, hue: Math.floor(Math.random() * 360) };
+    this.state.dots[player.id] = newDot(this.#freeName());
   }
 
   protected onCommand(player: Player, command: ArenaCommand): void {
@@ -101,6 +110,7 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
 
   protected override onTick(dt: number): void {
     const { dots, pellets } = this.state;
+    this.#keepCompany();
 
     for (const dot of Object.values(dots)) {
       const dx = dot.tx - dot.x;
@@ -119,7 +129,7 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
 
     for (const [id, pellet] of Object.entries(pellets)) {
       const eater = Object.values(dots).find(
-        (dot) => Math.hypot(dot.x - pellet.x, dot.y - pellet.y) < REACH,
+        (dot) => Math.hypot(dot.x - pellet.x, dot.y - pellet.y) < radius(dot.score) + REACH,
       );
       if (eater) {
         eater.score += 1;
@@ -130,17 +140,59 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
       pellets[`p${this.state.nextPellet++}`] = { x: spot(), y: spot() };
     }
 
+    // A dot that covers the middle of a clearly smaller one eats it: half its score, and the
+    // smaller one starts again somewhere else.
+    const bySize = Object.values(dots).sort((a, b) => b.score - a.score);
+    for (const [at, big] of bySize.entries()) {
+      for (const small of bySize.slice(at + 1)) {
+        if (big.score < small.score + 5 || Math.hypot(big.x - small.x, big.y - small.y) > radius(big.score)) continue;
+        big.score += 1 + Math.floor(small.score / 2);
+        const { x, y } = newDot("");
+        Object.assign(small, { x, y, tx: x, ty: y, score: 0 });
+      }
+    }
+
     // A dot standing against the east or west wall walks on into the next arena.
     for (const [playerId, dot] of Object.entries(dots)) {
       const step = dot.x >= SIZE ? 1 : dot.x <= 0 ? -1 : 0;
       const next = step === 0 ? undefined : this.#neighbour(step);
       if (!next) continue;
-      const luggage: Luggage = { score: dot.score, hue: dot.hue, y: dot.y, enters: step === 1 ? "west" : "east" };
+      const luggage: Luggage = { score: dot.score, hue: dot.hue, name: dot.name, y: dot.y, enters: step === 1 ? "west" : "east" };
       delete dots[playerId];
       this.movePlayer(playerId, next, luggage);
     }
 
     this.#showNeighbours();
+  }
+
+  /**
+   * Nobody likes an empty arena: bots play along while there are few players. They are dots like
+   * any other, moved by the same rules. An arena without players does not tick, so they cost nothing.
+   */
+  #keepCompany(): void {
+    const { dots, pellets } = this.state;
+    const bots = Object.entries(dots).filter(([, dot]) => dot.bot);
+    const all = Object.keys(dots).length;
+    if (all < CROWD) {
+      const id = `bot${(this.state.nextBot = (this.state.nextBot ?? 0) + 1)}`;
+      dots[id] = { ...newDot(this.#freeName()), bot: true };
+    } else if (all > CROWD && bots[0]) {
+      delete dots[bots[0][0]];
+    }
+    for (const [, bot] of bots) {
+      if (bot.x !== bot.tx || bot.y !== bot.ty) continue;
+      // Arrived: on to one of the pellets, usually a near one.
+      const near = Object.values(pellets).sort((a, b) => apart(a, bot) - apart(b, bot));
+      const next = near[Math.floor(Math.random() ** 2 * near.length)];
+      if (next) Object.assign(bot, { tx: next.x, ty: next.y });
+    }
+  }
+
+  /** A name nobody in this arena has. */
+  #freeName(): string {
+    const taken = new Set(Object.values(this.state.dots).map((dot) => dot.name));
+    const free = NAMES.filter((name) => !taken.has(name));
+    return free[Math.floor(Math.random() * free.length)] ?? "Dot";
   }
 
   /** Which walls had dots near them at the last report. */
@@ -166,7 +218,7 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
       for (const [id, dot] of Object.entries(this.state.dots)) {
         const toWall = step === 1 ? SIZE - dot.x : dot.x;
         // Seen from next door, this arena lies one arena-width beyond the wall.
-        if (toWall <= MARGIN) near[id] = { x: dot.x - step * SIZE, y: dot.y, hue: dot.hue };
+        if (toWall <= MARGIN) near[id] = { x: dot.x - step * SIZE, y: dot.y, hue: dot.hue, score: dot.score };
       }
       const side = step === 1 ? "east" : "west";
       const any = Object.keys(near).length > 0;
@@ -184,10 +236,10 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
   }
 
   protected override onArrive(player: Player, carry: unknown): void {
-    const { score, hue, y, enters } = carry as Luggage;
+    const { score, hue, name, y, enters } = carry as Luggage;
     const x = enters === "west" ? 1 : SIZE - 1;
     // Head a little way in, so the dot does not walk straight back out.
-    this.state.dots[player.id] = { x, y, tx: enters === "west" ? 60 : SIZE - 60, ty: y, score, hue };
+    this.state.dots[player.id] = { x, y, tx: enters === "west" ? 60 : SIZE - 60, ty: y, score, hue, name };
   }
 
   /** The id of the arena `step` cells to the east, if this room is part of a row. */
@@ -201,6 +253,27 @@ export class Arena extends Room<ArenaState, ArenaCommand, Env> {
   protected override onLeave(player: Player): void {
     delete this.state.dots[player.id];
   }
+}
+
+const NAMES = [
+  "Ember", "Comet", "Pixel", "Mango", "Turbo", "Nimbus", "Biscuit", "Orbit", "Pepper", "Quasar",
+  "Rocket", "Saffron", "Tango", "Velvet", "Waffle", "Zephyr", "Cobalt", "Domino", "Fidget", "Gizmo",
+  "Juniper", "Kiwi", "Lumen", "Maple",
+];
+
+function newDot(name: string): Dot {
+  const x = spot();
+  const y = spot();
+  return { x, y, tx: x, ty: y, score: 0, hue: Math.floor(Math.random() * 360), name };
+}
+
+/** How wide a dot is, from its middle to its edge. The page draws it by the same rule. */
+function radius(score: number): number {
+  return Math.min(WIDEST, NARROWEST + Math.sqrt(score) * 1.8);
+}
+
+function apart(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 /** A random coordinate, away from the walls. */

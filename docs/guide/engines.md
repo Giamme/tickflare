@@ -1,3 +1,7 @@
+---
+description: "Connect a Godot or Unity game to rooms on Cloudflare Durable Objects: state, commands, reconnects, interpolation and prediction."
+---
+
 # Godot and Unity
 
 Tickflare has a client for Godot and one for Unity. Both do what [`RoomClient`](./client) does in a browser: they connect, keep the room's state up to date as patches arrive, send commands and say how the room answered, reconnect when the connection drops, and follow a player the room [hands to another room](./worlds).
