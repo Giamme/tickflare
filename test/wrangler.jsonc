@@ -39,7 +39,9 @@
       { "name": "LATE", "class_name": "LateRoom" },
       { "name": "CLOSED", "class_name": "ClosedRoom" },
       { "name": "HIDDEN", "class_name": "HiddenRoom" },
-      { "name": "LATETICKS", "class_name": "LateTicks" }
+      { "name": "LATETICKS", "class_name": "LateTicks" },
+      { "name": "ZONES", "class_name": "ZoneRoom" },
+      { "name": "EVENTZONES", "class_name": "EventZoneRoom" }
     ]
   },
   "migrations": [
@@ -54,7 +56,8 @@
     { "tag": "v9", "new_sqlite_classes": ["LedgerRoom", "TickLedgerRoom"] },
     { "tag": "v10", "new_sqlite_classes": ["PacedRoom", "UnevenRoom", "EagerRoom"] },
     { "tag": "v11", "new_sqlite_classes": ["HistoryRoom"] },
-    { "tag": "v12", "new_sqlite_classes": ["WatchedRoom", "LateRoom", "ClosedRoom", "HiddenRoom", "LateTicks"] }
+    { "tag": "v12", "new_sqlite_classes": ["WatchedRoom", "LateRoom", "ClosedRoom", "HiddenRoom", "LateTicks"] },
+    { "tag": "v13", "new_sqlite_classes": ["ZoneRoom", "EventZoneRoom"] }
   ],
   "queues": {
     "producers": [{ "binding": "MATCHES", "queue": "tickflare-test-matches" }],
