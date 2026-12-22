@@ -17,19 +17,20 @@ function saved(room: string): Promise<{ count: number; tick: number }> {
 
 describe("state sync", () => {
   it("runs onTick at the tick rate and sends only what changed", async () => {
+    const started = Date.now();
     const p1 = await join(freshRoom(), "p1");
     expect(p1.of("welcome")[0]).toMatchObject({ tickRate: 50, tick: 0 });
-    await sleep(400);
+    // Not after a set time: a slow machine runs several late ticks at once, and sends one patch for them.
+    await until(() => p1.of("patch").length > 12, "13 patches");
 
-    // 50 Hz for 0.4 s is 20 ticks; allow for a slow machine.
-    expect(p1.tick).toBeGreaterThan(8);
-    expect(p1.tick).toBeLessThan(28);
+    // 50 Hz is a tick every 20 ms, and never more than that.
+    expect(p1.tick).toBeGreaterThan(12);
+    expect(p1.tick).toBeLessThan((Date.now() - started) / 20 + 8);
     expect(p1.state!.count).toBe(p1.tick);
     expect(Object.keys(p1.state!.ballast)).toHaveLength(50);
 
     expect(p1.of("state")).toHaveLength(0);
     const patches = p1.of("patch");
-    expect(patches.length).toBeGreaterThan(8);
     for (const patch of patches) {
       expect(Object.keys(patch.p).sort()).toEqual(["count", "secrets"]);
     }
