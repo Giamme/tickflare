@@ -185,10 +185,73 @@ jobs:
       - if: failure()
         run: cat server.log
 
+  # The Java and C++ clients for relay rooms, against a local Worker with a local R2 bucket.
+  relay-clients:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebsockets-dev
+      - name: Build the Java client and its tests
+        working-directory: clients/java
+        run: javac --release 17 -Xlint:all -Werror -d out $(find src tests -name '*.java')
+      - name: Build the C++ client and its tests
+        working-directory: clients/cpp
+        run: |
+          mkdir -p out
+          # The protocol alone also has to build the way game engines build: no exceptions, no RTTI.
+          # And next to windows.h, which has macros called min and max.
+          printf '%s\n' '#include <algorithm>' '#include <chrono>' '#include <functional>' '#include <map>' '#include <random>' '#include <string>' '#include <vector>' \
+            '#define min(a, b) windows' '#define max(a, b) windows' '#include "../tickflare_relay.hpp"' > out/engine.cpp
+          for compiler in g++ clang++; do
+            $compiler -std=c++17 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fno-exceptions -fno-rtti -c -o out/engine.o out/engine.cpp
+          done
+          g++ -std=c++17 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -o out/client_test tests/client_test.cpp -lwebsockets
+      - name: Start the test server
+        run: |
+          npx wrangler dev --config clients/test-server/wrangler.jsonc --port 8787 > server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -s -o /dev/null http://127.0.0.1:8787/ && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+      - name: Test the Java client
+        working-directory: clients/java
+        env:
+          TICKFLARE_TEST_URL: ws://127.0.0.1:8787
+        run: |
+          set -o pipefail
+          timeout 300 java -cp out dev.gridpaper.tickflare.ClientTest ../../test/vectors/relay.json 2>&1 | tee java.log
+          grep -q " checks, 0 failed" java.log
+      - name: Test the C++ client
+        working-directory: clients/cpp
+        env:
+          TICKFLARE_TEST_URL: ws://127.0.0.1:8787
+        run: |
+          set -o pipefail
+          timeout 300 ./out/client_test ../../test/vectors/relay.json 2>&1 | tee cpp.log
+          grep -q " checks, 0 failed" cpp.log
+      - if: failure()
+        run: cat server.log
+
   passed:
     name: CI passed
     if: always()
-    needs: [plan, test, starter, godot-client, unity-client]
+    needs: [plan, test, starter, godot-client, unity-client, relay-clients]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -200,9 +263,10 @@ jobs:
           STARTER: ${{ needs.starter.result }}
           GODOT: ${{ needs.godot-client.result }}
           UNITY: ${{ needs.unity-client.result }}
+          RELAY: ${{ needs.relay-clients.result }}
         run: |
-          echo "plan: $PLAN, tests needed: $RUN, test: $TEST, starter: $STARTER, godot-client: $GODOT, unity-client: $UNITY"
+          echo "plan: $PLAN, tests needed: $RUN, test: $TEST, starter: $STARTER, godot-client: $GODOT, unity-client: $UNITY, relay-clients: $RELAY"
           [ "$PLAN" = success ] || exit 1
           [ "$STARTER" = success ] || [ "$STARTER" = skipped ] || exit 1
           if [ "$RUN" = false ]; then echo "Documentation only: no other tests to run."; exit 0; fi
-          [ "$TEST" = success ] && [ "$STARTER" = success ] && [ "$GODOT" = success ] && [ "$UNITY" = success ]
+          [ "$TEST" = success ] && [ "$STARTER" = success ] && [ "$GODOT" = success ] && [ "$UNITY" = success ] && [ "$RELAY" = success ]

@@ -45,13 +45,13 @@ All prices are published list prices in US dollars, read in {{ PRICES_AS_OF }}. 
 - **A room asleep costs nothing.** In event mode a room sleeps between moves, with its players still connected.
 - **A move in a sleeping room costs about {{ dollars(millionMoves) }} per million**, nearly all of it for saving the move before anyone sees it.
 - **Messages from players cost {{ dollars(millionMessages) }} per million.** Messages to players, and bandwidth, are free.
-- **The paid plan is $5 a month** and includes enough for a new game: every example in the estimator below, a few hundred players a day each, costs $5, and {{ freeAtLaunch }} of the {{ presets.length }} fit Cloudflare's free plan.
+- **The paid plan is $5 a month** and includes enough for a new game: every example in the estimator below but the last, a few hundred players a day each, costs $5, and {{ freeAtLaunch }} of the {{ presets.length }} fit Cloudflare's free plan. The last is a [relay](./relay), where every packet is a message.
 
 So a game played in sessions costs by the match: rooms exist while matches do, and an empty evening costs nothing. The estimator says how far each game can grow before a rented server would cost less in rent.
 
 ## Your own numbers
 
-Start from an example or type your own; an example fills in every setting. The four boxes in the middle show the same game in each [sync mode](./sync-modes), lockstep twice: with the room keeping time, and with [the players' clients keeping it](./lockstep#letting-the-room-sleep-between-turns). Pick one to see where the money goes.
+Start from an example or type your own; an example fills in every setting. The boxes in the middle show the same game in each [sync mode](./sync-modes), lockstep twice: with the room keeping time, and with [the players' clients keeping it](./lockstep#letting-the-room-sleep-between-turns). The last is a [relay](./relay), where one player runs the game and what counts is every frame it sends the others too. Pick one to see where the money goes.
 
 <CostEstimator />
 
@@ -62,6 +62,7 @@ A room is a Durable Object. Cloudflare bills a Durable Object for the time it is
 - **Event mode.** The room is awake only while a hook runs: a few hundredths of a second for a move. Between moves it sleeps, and Cloudflare keeps the WebSockets open at no charge. Keepalives are answered without waking it, and a timer does not keep it awake while it waits. One exception: a room that keeps its [spectators](./spectators#what-the-delay-costs) behind stays awake for the length of the delay after each change, while someone is watching.
 - **State sync and lockstep.** The room is awake for as long as its simulation runs: while at least one player is connected and `shouldTick()` returns true. When the last player disconnects, or the match ends, it goes back to sleep. While it runs it also keeps an alarm 30 seconds ahead and sets it again each time it fires, because Cloudflare takes a room out of memory after a minute or two without an incoming event, and keepalives are not events. That is 120 rows written and 120 requests an hour, about 2% of what the hour costs. While it ticks, each player's client also times its round trip with a `ping` every five seconds, when the room tells it [its clock](./state-sync#keeping-time). Cloudflare answers those without waking the room; even counted as incoming messages they are 36 requests an hour a player, a few millionths of a dollar.
 - **Lockstep with the players' clock.** The room is awake only to answer: a request for the turns that are due, ten times a second from one player's client, and the orders themselves. Between them it sleeps.
+- **A [relay](./relay).** The room is awake while packets go through it, which is as long as the game is up. It writes nothing but who is there, and sleeps when the packets stop.
 - **Matchmakers** sleep while players wait in the queue.
 
 What Cloudflare counted when we [measured this on its network](./limits#the-same-rooms-on-cloudflare):
@@ -139,7 +140,7 @@ Reading it for a game:
 
 ## Three games, worked through
 
-The estimator's examples are the size of a new game, where everything fits inside what the plan includes. These are three of them at ten times that size, where the arithmetic shows.
+The estimator's examples are the size of a new game, where everything but the relay fits inside what the plan includes. These are three of them at ten times that size, where the arithmetic shows.
 
 ### An RTS, played in matches
 

@@ -46,6 +46,7 @@ const guide: DefaultTheme.SidebarItem[] = [
       { text: "Choosing a mode", link: "/guide/sync-modes" },
       { text: "State sync", link: "/guide/state-sync" },
       { text: "Lockstep", link: "/guide/lockstep" },
+      { text: "Relay rooms", link: "/guide/relay" },
     ],
   },
   {
@@ -63,6 +64,7 @@ const guide: DefaultTheme.SidebarItem[] = [
     items: [
       { text: "Connecting from the client", link: "/guide/client" },
       { text: "Godot and Unity", link: "/guide/engines" },
+      { text: "Other languages", link: "/guide/native-clients" },
     ],
   },
   {

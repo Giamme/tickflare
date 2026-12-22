@@ -486,6 +486,30 @@ export class Zone extends Room<State, Command, Env> {
 <div class="tf-recipe">
 <div>
 
+### A mod that a player hosts
+
+For a game that exists already, one player's machine runs it, and the room passes packets to the others without reading them. No port forwarding and no server to rent. When the host drops, the room waits for them, then passes the role on. Saves of the world go to R2, for whoever hosts next. Mods have a client [in Java and in C++](/guide/native-clients). [Relay rooms](/guide/relay)
+
+</div>
+<div>
+
+```ts
+export class World extends RelayRoom {
+  protected override maxPlayers = 8;
+  protected override hostGraceMs = 60_000; // time for the host to come back
+}
+
+// In the mod:
+relay.send(packet);         // a player, to the host
+relay.send(packet, player); // the host, to one of them
+```
+
+</div>
+</div>
+
+<div class="tf-recipe">
+<div>
+
 ### Godot and Unity
 
 Both have a client: connect, reconnect, the state kept up to date, commands with the room's answer, and the browser client's interpolation and prediction. They ask for their patches in binary, a little over a third of the size, because an engine's WebSocket is not compressed. For other engines the protocol is written down, with test vectors. [Godot and Unity](/guide/engines)

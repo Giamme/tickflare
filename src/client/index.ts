@@ -9,6 +9,7 @@
 import { BINARY_PATCHES, decodePatchFrame } from "../binary.js";
 import { applyPatch } from "../patch.js";
 import { ServerClock, localNow } from "./clock.js";
+import { packetLines } from "./packets.js";
 import { roomIn, withFreshToken, type TokenSource } from "./token.js";
 import {
   CloseCode,
@@ -43,6 +44,9 @@ export { Predictor, type PredictorOptions } from "./predict.js";
 export { produce } from "./draft.js";
 export { decodePatchFrame } from "../binary.js";
 export { LockstepClient, type LockstepClientOptions } from "./lockstep.js";
+export { RelayClient, type RelayClientOptions } from "./relay.js";
+export { SaveFailed, type LoadedSave } from "./saves.js";
+export type { RelayCommand, RelayView, SaveInfo } from "../relay.js";
 export {
   differences,
   fingerprint,
@@ -514,8 +518,11 @@ export class RoomClient<View = unknown, Command = unknown> {
     else if (this.#keepMs() > 0) asked.searchParams.set("client", this.#name);
     url = asked.toString();
     const socket = new WebSocket(url);
-    if (binary) socket.binaryType = "arraybuffer";
+    socket.binaryType = "arraybuffer";
     this.#socket = socket;
+    const line = packetLines.get(this);
+    if (line) line.socket = undefined;
+    if (line) line.url = this.#url;
     /** The keys the room has defined on this connection, by number. */
     const keys: string[] = [];
 
@@ -524,6 +531,10 @@ export class RoomClient<View = unknown, Command = unknown> {
       const data: unknown = event.data;
       if (data instanceof ArrayBuffer) {
         this.#unanswered = false;
+        const line = packetLines.get(this);
+        if (line) return line.receive(data);
+        // A frame of a kind this client did not ask for.
+        if (!binary) return;
         let frame: ServerMessage<View>;
         try {
           frame = decodePatchFrame(new Uint8Array(data), keys);
@@ -697,6 +708,8 @@ export class RoomClient<View = unknown, Command = unknown> {
         if (message.ms !== undefined) this.#clock.reading(message.tick, message.tickRate, message.ms, message.epoch);
         this.#startPing();
         if (message.tickRate > 0) this.#measure();
+        const line = packetLines.get(this);
+        if (line) line.socket = this.#socket;
         this.#setStatus("open");
         this.#emit("presence", this.#players);
         this.#setState(message.state, message.seq);

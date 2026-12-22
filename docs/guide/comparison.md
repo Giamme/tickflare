@@ -33,7 +33,7 @@ The difference is where rooms live:
 | State | Plain objects | Schema classes, sent in a binary format |
 | Lockstep | Built in, with snapshots and desync detection | Not a mode of its own; prediction with rollback is built in |
 | Transport | WebSocket | WebSocket, WebTransport |
-| Clients | TypeScript, Godot, Unity | TypeScript, Unity, Godot, GameMaker, Defold, Construct, Haxe and more |
+| Clients | TypeScript, Godot, Unity; Java and C++ for [relay rooms](./relay) | TypeScript, Unity, Godot, GameMaker, Defold, Construct, Haxe and more |
 
 **Pick Colyseus** if you want its maturity and its community, need one of its SDKs, or keep many rooms running around the clock, where [a rented server costs less](./costs#when-a-server-is-cheaper). **Pick Tickflare** if you would rather not run servers, if your matches start and stop, or if players take their turns over hours or days.
 
@@ -60,7 +60,7 @@ A Tickflare room is still a Durable Object in your Worker, with your bindings, s
 - **Years of use.** It was first released in November 2026 and has not reached 1.0: the API will still change, and you would be among the first to build on it.
 - **UDP.** Durable Objects speak WebSockets, so there is no unreliable transport and no rollback netcode.
 - **A way off Cloudflare.** Rooms are Durable Objects. Your rules are plain TypeScript, but the rest would need another home.
-- **Clients for other engines** than Godot and Unity. The [protocol](../reference/protocol) is written down for those who want to write one.
+- **Clients for other engines** than Godot and Unity. [Relay rooms](./relay), for mods and games that a player hosts, also have [clients in Java and C++](./native-clients). The [protocol](../reference/protocol) is written down for those who want to write another.
 
 [Limits](./limits) has the rest, with measurements.
 

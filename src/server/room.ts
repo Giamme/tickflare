@@ -123,7 +123,8 @@ interface Handled {
 /**
  * What the room notes on a socket itself, where it outlasts this instance.
  * `replaced`: a newer connection of the same player took over. `silent`: it
- * was closed for its silence. `untracked`: the room came back from an older
+ * was closed by the room, for its silence or for a packet, and its player
+ * dropped then. `untracked`: the room came back from an older
  * save under it, see `#load`.
  */
 interface SocketNote {
@@ -206,6 +207,50 @@ export function patchEachTick(room: object): void {
   patchesEachTick.add(room);
 }
 
+/** Set by a relay room whose host has dropped: when it fires, the role is given up for them. */
+const HOST_TIMER = "tickflare:host";
+/** How often a room that passes packets on looks for connections that have gone silent, in milliseconds. */
+const PACKET_SWEEP_MS = 5_000;
+
+/**
+ * What a room that passes packets on plugs into the kernel. The first four
+ * are called inside a hook: what they change in the state is kept or rolled
+ * back with it.
+ *
+ * @internal
+ */
+export interface PacketHandler {
+  /** `player` has a new connection, in place of any they had. It is not open yet. */
+  connecting(player: Player): void;
+  /** `playerId` has no connection any more, and keeps their seat for now. */
+  dropped(playerId: string): void;
+  /** `playerId` has lost their seat, or has been moved to another room. */
+  removed(playerId: string): void;
+  /** The timer set with `setHostTimer` has fired. */
+  hostTimeout(): void;
+  /** `ws` is the connection of `playerId`. Told once for each, and for all of them again when the room wakes. */
+  linked(ws: WebSocket, playerId: string): void;
+  /** Those among the players it holds for connected who are not in `connected`: the room lost them without being told. */
+  missing(connected: Set<string>): string[];
+  /** A binary frame. Returns a reason if the connection has to be closed over it. */
+  packet(ws: WebSocket, playerId: string, frame: ArrayBuffer): string | undefined;
+}
+
+const packetHandlers = new WeakMap<object, PacketHandler>();
+
+/** Has `room` hand its binary frames to `handler`. @internal */
+export function passPackets(room: object, handler: PacketHandler): void {
+  packetHandlers.set(room, handler);
+}
+
+/**
+ * Sets, or with undefined clears, the timer that ends in `hostTimeout`.
+ * Returns when it fires. Call from inside a hook.
+ *
+ * @internal
+ */
+export let setHostTimer: (room: Room<any, any, any>, delayMs: number | undefined) => number | undefined;
+
 /** While the simulation runs, how often clients of version 4 are told the room's clock, in milliseconds. */
 const CLOCK_EVERY_MS = 5_000;
 
@@ -227,6 +272,16 @@ const CLOCK_EVERY_MS = 5_000;
  * state, seats and timers go back to what they were.
  */
 export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> extends DurableObject<Env> {
+  static {
+    setHostTimer = (room, delayMs) => {
+      room.#timers.delete(HOST_TIMER);
+      if (delayMs === undefined || !Number.isFinite(delayMs)) return undefined;
+      const firesAt = Date.now() + Math.ceil(Math.max(0, delayMs));
+      room.#timers.set(HOST_TIMER, firesAt);
+      return firesAt;
+    };
+  }
+
   /** How many distinct players may hold a seat at once. */
   protected maxPlayers = Number.POSITIVE_INFINITY;
 
@@ -824,6 +879,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
     this.#roster.splice(seat, 1);
     this.#timers.delete(AWAY_TIMER + playerId);
     this.#moved.push({ player: playerId, to: toRoomId, carry: carry ?? null });
+    packetHandlers.get(this)?.removed(playerId);
   }
 
   /**
@@ -1042,6 +1098,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
     this.#roster.splice(seat, 1);
     this.#timers.delete(AWAY_TIMER + playerId);
     this.#removed.push({ id: playerId, reason });
+    packetHandlers.get(this)?.removed(playerId);
   }
 
   /** Durable Object entry point for connections and HTTP requests from the gateway. Tickflare's: override `onHttp` instead. */
@@ -1096,9 +1153,46 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
   /** Durable Object entry point for incoming frames. Tickflare's: override `parseCommand` and `onCommand` instead. */
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     this.#heard.set(ws, Date.now());
+    const packets = typeof message === "string" ? undefined : packetHandlers.get(this);
+    if (packets) return this.#pass(ws, message as ArrayBuffer, packets);
     this.#load();
     this.#receive(ws, message);
     await this.#finish();
+  }
+
+  /**
+   * A packet for others, in a room that passes them on. It changes nothing
+   * in the room, so it goes through none of what a command does: there can
+   * be hundreds a second.
+   */
+  async #pass(ws: WebSocket, frame: ArrayBuffer, packets: PacketHandler): Promise<void> {
+    const woke = !this.#loaded;
+    this.#load();
+    const playerId = this.#playerOf(ws);
+    const refused = playerId === undefined ? undefined : packets.packet(ws, playerId, frame);
+    if (refused !== undefined) this.#shut(ws, CloseCode.PacketRefused, refused);
+    // Such a room has no simulation to look for silent connections in, and it is these that a
+    // host who is gone without a word leaves behind.
+    const now = Date.now();
+    const sweep = this.silentAfterMs > 0 && now >= this.#sweepAt;
+    if (sweep) {
+      this.#sweepAt = now + Math.min(PACKET_SWEEP_MS, this.silentAfterMs / 2);
+      this.#closeSilent(now);
+    }
+    if (woke || sweep || refused !== undefined || this.tickRate > 0) await this.#finish();
+  }
+
+  /** Closes a connection from this side, and has its player drop now rather than when the other end answers. */
+  #shut(ws: WebSocket, code: number, reason: string): void {
+    try {
+      // Marked: the player drops now, once. If the other end answers the close, that is not a
+      // second drop.
+      this.#note(ws, { silent: true });
+      ws.close(code, reason);
+    } catch {
+      // Already closed.
+    }
+    this.#dropped(ws, true);
   }
 
   /** Durable Object entry point for closed connections. Tickflare's: override `onDisconnect` instead. */
@@ -1144,6 +1238,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
       this.#apply(() => this.#timers.delete(name));
       if (name.startsWith(AWAY_TIMER)) this.#giveUpSeat(name.slice(AWAY_TIMER.length));
       // Saved at once, even while ticking: the timer is spent, so its effect must not be lost.
+      else if (name === HOST_TIMER) this.#apply(() => packetHandlers.get(this)?.hostTimeout(), true);
       else this.#apply(() => this.onTimer(name), true);
     }
     this.#alarmStale = true;
@@ -1197,6 +1292,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
     const seated = this.#roster.includes(playerId);
     /** The name the client gave itself, if the room remembers commands and it gave one. */
     const named = marks.find((mark) => mark.startsWith(CLIENT_TAG))?.slice(CLIENT_TAG.length);
+    const packets = packetHandlers.get(this);
 
     if (!seated) {
       const arrival = this.#store.arrival(playerId);
@@ -1230,6 +1326,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
       const joined = this.#apply(() => {
         this.#roster.push(playerId);
         this.#connecting = playerId;
+        packets?.connecting(player);
         if (arrival !== undefined) {
           this.onArrive(player, JSON.parse(arrival));
           this.#store.removeArrival(playerId);
@@ -1241,12 +1338,22 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
         this.#handled.delete(playerId);
         return refuse(client, server, CloseCode.JoinRejected, joined.reason);
       }
-    } else if (!this.#isConnected(playerId)) {
-      this.#apply(() => {
-        this.#timers.delete(AWAY_TIMER + playerId);
-        this.#connecting = playerId;
-        this.onReconnect(player);
-      });
+    } else {
+      // On its own, as when they drop. Also for a connection in place of one that is still open,
+      // which no hook hears of: what was on its way on the old one is lost.
+      if (packets) {
+        this.#apply(() => {
+          this.#connecting = playerId;
+          packets.connecting(player);
+        });
+      }
+      if (!this.#isConnected(playerId)) {
+        this.#apply(() => {
+          this.#timers.delete(AWAY_TIMER + playerId);
+          this.#connecting = playerId;
+          this.onReconnect(player);
+        });
+      }
     }
     // A hook may have removed the very player who is connecting.
     if (!this.#roster.includes(playerId)) {
@@ -1259,6 +1366,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
     // What the client asked for is kept with the socket, where it outlasts the room's sleep.
     this.ctx.acceptWebSocket(server, [playerId, ...marks]);
     this.#heard.set(server, Date.now());
+    packets?.linked(server, playerId);
     let resumed: Handled | undefined;
     if (named !== undefined && seated) {
       const known = this.#handled.get(playerId);
@@ -1584,10 +1692,13 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
     // A newer connection for the same player took over: nothing to announce, now or
     // when this close arrives after the newer connection has itself gone.
     const mark = ws.deserializeAttachment() as SocketNote | null;
-    // Or it was closed for its silence, and the player's going was dealt with then.
+    // Or the room closed it, and the player's going was dealt with then.
     if (mark?.replaced || (mark?.silent && !silent)) return;
     if (this.#isConnected(playerId, ws)) return;
 
+    const packets = packetHandlers.get(this);
+    // On its own: a game whose hook fails has still lost the player.
+    if (packets) this.#apply(() => packets.dropped(playerId));
     this.#apply(() => this.onDisconnect({ id: playerId, connected: false }));
     this.#apply(() => this.#startSeatTimeout(playerId));
     this.#broadcastPresence(ws);
@@ -1936,15 +2047,7 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
         this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0,
       );
       if (now - heard <= this.silentAfterMs) continue;
-      try {
-        // Marked: the player drops now, once. If the other end is there after all and answers
-        // the close, that is not a second drop.
-        this.#note(ws, { silent: true });
-        ws.close(CloseCode.Silent, "silent");
-      } catch {
-        // Already closed.
-      }
-      this.#dropped(ws, true);
+      this.#shut(ws, CloseCode.Silent, "silent");
     }
   }
 
@@ -2023,6 +2126,15 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
         } catch {
           // Already closed.
         }
+      }
+    }
+
+    const packets = packetHandlers.get(this);
+    if (packets) {
+      const missing = packets.missing(this.#connectedIds());
+      if (missing.length > 0) this.#apply(() => missing.forEach((id) => packets.dropped(id)));
+      for (const { ws, id } of this.#seatedSockets()) {
+        if (!(ws.deserializeAttachment() as SocketNote | null)?.replaced) packets.linked(ws, id);
       }
     }
 
@@ -2247,7 +2359,9 @@ export abstract class Room<State, Command = unknown, Env = Cloudflare.Env> exten
       this.#committed = next;
       this.#stale = !current;
       committed = true;
-      if (stateChanged && !ticking) this.#broadcastState(was.state);
+      // Where packets are passed on, who is connected has to be known before the first packet of
+      // theirs arrives, which does not wait for a tick.
+      if (stateChanged && (!ticking || packetHandlers.has(this))) this.#broadcastState(was.state);
       // No await between the two commits, so storage holds both or neither.
       if (seated > 0 && this.#roster.length === 0) this.#apply(() => this.onEmpty());
       return { ok: true };

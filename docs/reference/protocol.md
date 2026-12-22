@@ -22,7 +22,7 @@ The room's first frame on every connection, reconnects included, is `welcome`. A
 
 Send a `ping` every 25 seconds or so. A connection that hears nothing back for a whole interval is best treated as dead.
 
-The room does the same from its side while it is ticking: a connection that has sent nothing for two minutes, neither a frame nor a `ping`, is closed with code 4100. A room that is not ticking is asleep and closes nobody. A game can change the two minutes with `silentAfterMs`, so a client written for one game should not send its `ping`s much further apart than every 25 seconds.
+The room does the same from its side while it is ticking, or while packets go through a [relay room](#relay-rooms): a connection that has sent nothing for two minutes, neither a frame nor a `ping`, is closed with code 4100. A room that sleeps closes nobody. A game can change the two minutes with `silentAfterMs`, so a client written for one game should not send its `ping`s much further apart than every 25 seconds.
 
 ## Room to client
 
@@ -51,7 +51,7 @@ Fields:
 - `c`, `from` and `refused`, on a `welcome` in version 5, say which of the client's earlier commands the room has handled: see [Commands that outlive a connection](#commands-that-outlive-a-connection).
 - A `welcome` can arrive on a connection that is already open. The room was taken out of memory in the middle of a simulation and has resumed from its last save: take the whole view from it, and give up the commands you were waiting to hear about. It never has `c`.
 - `reject` reasons are what the room passed to `reject()`, or `invalid_command`, `internal_error` or `rate_limited`. A [spectator](#spectators) gets `spectator`.
-- `error` reasons are `invalid_json`, `invalid_message`, `message_too_large`, `binary_not_supported` or `rate_limited`.
+- `error` reasons are `invalid_json`, `invalid_message`, `message_too_large`, `binary_not_supported` or `rate_limited`. A [relay room](#relay-rooms) adds `not_host`.
 
 The TypeScript types for every frame are exported from `tickflare` as `ClientMessage`, `ServerMessage` and the individual frame types (`WelcomeFrame`, `PatchFrame`, …).
 
@@ -242,7 +242,8 @@ If a frame does not read as this format, or uses a key number you have no name f
 | 4002 | Join refused by `onJoin`, or `not_invited` to a reserved room. The reason says why. For a spectator, refused by `onSpectate`, or `no_spectators` | no |
 | 4003 | The seat is gone: `left`, `away`, or the reason given to `removePlayer` | no |
 | 4004 | Moved to another room, whose id is the close reason | yes, to that room |
-| 4100 | Silent: a ticking room heard nothing on the connection for two minutes and took it for dead | yes |
+| 4100 | Silent: a ticking room, or a relay room that is awake, heard nothing on the connection for two minutes and took it for dead | yes |
+| 4101 | A [relay room](#relay-rooms) could not pass a packet on: `too_large`, `too_fast` or `invalid_packet` | yes |
 
 Any other close is unexpected: reconnect with a backoff. Codes 4000 to 4099 are reserved for the room, and are the ones not to reconnect after, 4004 apart.
 
@@ -272,3 +273,68 @@ A room with [`turnClock = "players"`](../guide/lockstep#letting-the-room-sleep-b
 
 - **It closes turns when asked.** A client asks with the command `{ "k": "t" }`. The room closes the turns that are due by its own clock, which may be none, and acks the command either way. Ask once a turn while your requests are the ones being answered; otherwise ask when no turns have arrived for a turn and a half, plus four tenths of a turn for each connected player whose id sorts before yours.
 - **Turns arrive as messages**, not in the view: `{ "t": "msg", "d": { "tickflare": "turns", "n": <first turn>, "c": <how many>, "e": [<entries>], "b": "<player>" } }`. Turns `n` to `n + c - 1` are closed; all are empty but the last, which has the entries `e`. `b` is the player whose request closed them, and is missing when they were closed for a player coming or going. A message may overlap turns you already have: apply the ones after your latest. If `n` is past the turn after your latest, load the recording again. State frames from such a room carry a turn number that is a checkpoint; take turns only from messages.
+
+## Relay rooms
+
+A [relay room](../guide/relay) passes binary frames between its players. Everything else is as above: the client connects the same way, is sent `welcome`, `patch`, `state` and `presence` as JSON text, and sends its commands as JSON text. A binary message is always a relay frame here, both ways. Do not ask for [binary patches](#binary-patches) as well.
+
+**The view** says who is connected and who is the host:
+
+```json
+{ "relay": 1, "host": "ana", "running": true, "hostUntil": null, "links": { "ana": 1, "ben": 4 }, "maxPacket": 4194304, "save": null }
+```
+
+- `relay` is the version of what this section describes. Do not go on with one you do not know.
+- `host` is the player who runs the game, or null. `running` says whether they have it up.
+- `hostUntil`, while the host is away, is when the room gives the role up for them, in epoch milliseconds by its own clock.
+- `links` has every player who is connected, with **the number of their connection**, from 1 to 65534. Every connection gets a new number, also when it takes the place of one that was still open.
+- `maxPacket` is the longest packet the room passes on, in bytes.
+- `save` is the latest [save](#saves), or null.
+
+**A frame** is a header of four bytes and what follows it. Whole numbers are little-endian.
+
+| Byte | What |
+| --- | --- |
+| 0 | `a1`: this is a relay frame |
+| 1 | The form of what follows: `00` for one packet, which is all the rest of the frame; `01` for any number of packets, each after its length in four bytes |
+| 2–3 | A connection's number. To the room: who the frame is for, with `0` for everyone else and `65535` for the host, whoever that is when it arrives. From the room: who it is from |
+
+The room changes bytes 2 and 3 and nothing else. `a1 00 ff ff 01 02 03` takes the packet `01 02 03` to the host, who receives `a1 00 04 00 01 02 03` from the player with connection 4. `a1 01 00 00 01 00 00 00 09 00 00 00 00` is two packets for everyone: `09`, and an empty one. The forms exist so that several packets can share a frame, since Cloudflare bills what arrives by the frame.
+
+**What you can count on.** Between two connections, frames arrive complete and in the order they were sent. When a number leaves `links`, or a player's number changes, what was on its way to or from the old one may be lost: treat it as a TCP connection that closed, and the new number as a new one. The same goes for all of them when your own connection is a new one. The room tells you of a connection before it passes on anything from it.
+
+- A frame to a number nobody has goes nowhere, and so does one for the host while there is none.
+- Send to the host by their number, as to anyone else, if what you send is part of a stream. With `65535` a frame that was on its way when the host changed, or connected again, arrives at the new one in the middle of nothing.
+- A player who is not the host can send only to the host, unless the room says otherwise. Another frame is answered with `{ "t": "error", "reason": "not_host" }` and goes nowhere.
+- A frame with more than `maxPacket` bytes after its header, more bytes or frames in a second than the room allows, or one that is not a relay frame, ends the connection that sent it with code 4101.
+
+**Commands**, sent like any other, `{ "t": "cmd", "id": 1, "data": … }`, and answered with `ack` or `reject`:
+
+| `data` | |
+| --- | --- |
+| `{ "k": "running", "on": true }` | The host says that the game is up, or not |
+| `{ "k": "host" }` | Ask to be the host, while nobody is. Refused with `host_taken` or `may_not_host` |
+| `{ "k": "give", "to": "ben" }` | The host hands the role over. Refused with `not_connected` or `may_not_host` |
+
+The first and the last are refused with `not_host` to anyone else.
+
+### Saves
+
+A relay room with a bucket for [saves](../guide/relay#saves) answers plain HTTP requests under its own URL, with the same token as the WebSocket: `https://my-game.example/worlds/<roomId>/saves?token=<token>`. Bodies are JSON both ways.
+
+A save is `{ "id", "size", "sha256", "by", "at" }`: its name, its length in bytes, its hash in lower case hex or null, the player who sent it, and when it was complete in epoch milliseconds.
+
+| Request | Answer |
+| --- | --- |
+| `POST …/saves` with `{ "size", "sha256"? }` | For the host. `{ "id", "partBytes", "parts": [url, …], "expires" }` |
+| `POST …/saves/<id>` with `{ "parts": [etag, …] }` | For the host. `{ "save" }`: it is complete, and the latest |
+| `GET …/saves` | `{ "saves": [save, …] }`, the latest first |
+| `GET …/saves/<id>`, or `…/saves/latest` | `{ "save", "url", "expires" }` |
+
+To upload, ask with the size; send each part of the file, `partBytes` long but for the last, with a `PUT` to its URL and a `Content-Length`; keep the `ETag` header of each answer; and hand them in, in order. To download, `GET` the `url`. These URLs carry their own permission: send no token to them, and show them to nobody. They stop working at `expires`. Parts may go in any order and at the same time, and one that failed can be sent again. The last `POST` may be repeated if its answer was lost.
+
+A refusal is `{ "error", "message" }`: `not_host` or, for someone without a seat in the room, `no_seat` (403), `no_such_save` or `no_such_upload` (404), `invalid_size`, `invalid_sha256`, `invalid_parts` or `wrong_size` (400), `too_large` (413), `incomplete` (409: R2 does not have all the parts), `internal_error` (500). A new upload, and a new host, end the one before.
+
+### Test vectors
+
+[These](https://github.com/Giamme/tickflare/blob/main/test/vectors/relay.json) have frames as hex with the number and the packets they hold, and frames that a reader has to refuse.

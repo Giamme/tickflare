@@ -8,6 +8,7 @@ import {
   recentMatches,
   recordMatches,
   reject,
+  RelayRoom,
   routeToMatchmaker,
   routeToRoom,
   tokenAuth,
@@ -397,6 +398,58 @@ export class AskedSnapRoom extends SnapRoom {
   protected override turnClock = "players" as const;
   protected override snapshotIntervalMs = 500;
   protected override saveIntervalMs = 500;
+}
+
+/** A relay with a short temper: small packets, few bytes, and a host who is not waited for long. */
+export class Relayed extends RelayRoom {
+  protected override maxPlayers = 8;
+  protected override maxPacketBytes = 1_000;
+  protected override maxBytesPerSecond = 20_000;
+  protected override maxFramesPerSecond = 200;
+  protected override rooms = this.env.RELAYS;
+  protected override hostGraceMs = 250;
+  protected override keepSaves = 2;
+  protected override maxSaveBytes = 40 * 1024 * 1024;
+  protected override saves = {
+    bucket: this.env.REPLAYS,
+    bucketName: "worlds",
+    endpoint: "https://s3.test/local/",
+    accessKeyId: "an-id",
+    secretAccessKey: "a-secret",
+  };
+  #changes: string[] = [];
+
+  protected override mayHost(player: Player): boolean {
+    if (player.id.startsWith("banned")) reject("banned");
+    return !player.id.startsWith("guest");
+  }
+
+  protected override onJoin(player: Player): void {
+    // Whoever hosts when an usher comes is shown to another room.
+    if (player.id === "usher" && this.host !== null) this.movePlayer(this.host, `${this.roomId}-next`);
+    if (this.roomId?.startsWith("ticking-")) this.tickRate = 1;
+  }
+
+  protected override onHostChange(host: string | null, before: string | null): void {
+    this.#changes.push(`${before}>${host}`);
+    if (host === "faulty") throw new Error("on purpose");
+  }
+
+  protected override onDisconnect(player: Player): void {
+    if (player.id === "clumsy") throw new Error("on purpose");
+  }
+
+  protected override onHttp(): Response {
+    return Response.json({ changes: this.#changes, host: this.host });
+  }
+}
+
+/** A relay whose players may talk to each other, and where a host is only ever one who asked. */
+export class CalmRelayed extends RelayRoom {
+  protected override hostSuccession = "wait" as const;
+  protected override playersMayTalk = true;
+  protected override hostGraceMs = 100;
+  protected override silentAfterMs = 300;
 }
 
 /** A lockstep room at 50 turns a second. */
@@ -1080,6 +1133,8 @@ export default {
       (await routeToRoom(request, { rooms: env.ZONES, prefix: "/zones", authenticate: whoIs })) ??
       (await routeToRoom(request, { rooms: env.EVENTZONES, prefix: "/eventzones", authenticate: whoIs })) ??
       (await routeToRoom(request, { rooms: env.QUIET, prefix: "/quiet", authenticate: whoIs })) ??
+      (await routeToRoom(request, { rooms: env.RELAYS, prefix: "/relays", authenticate: whoIs })) ??
+      (await routeToRoom(request, { rooms: env.CALMRELAYS, prefix: "/calmrelays", authenticate: whoIs })) ??
       (await routeToRoom(request, { rooms: env.TURNS, prefix: "/turns", authenticate: whoIs })) ??
       (await routeToRoom(request, { rooms: env.ASKED, prefix: "/asked", authenticate: whoIs })) ??
       (await routeToRoom(request, { rooms: env.SNAPS, prefix: "/snaps", authenticate: whoIs })) ??

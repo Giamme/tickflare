@@ -34,6 +34,10 @@ Extend `LockstepRoom`. The room doesn't run the game at all: it checks inputs, c
 
 See [Lockstep](./lockstep).
 
+## When the game cannot run in the room
+
+The three modes above are for a game you write for Tickflare. A mod for a game that exists has its simulation already, and it runs on a player's machine. A [relay room](./relay) passes that player's packets to the others and back, and keeps track of who hosts.
+
 ## At a glance
 
 | | Event mode | State sync | Lockstep |

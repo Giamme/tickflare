@@ -10,6 +10,9 @@ export { Room, Rejection, reject, type ActOutcome } from "./room.js";
 export { parseWith, type StandardSchemaIssue, type StandardSchemaResult, type StandardSchemaV1 } from "./schema.js";
 export { plain } from "./tracked.js";
 export { LockstepRoom, type LockstepCommand, type LockstepState } from "./lockstep.js";
+export { RelayRoom, type RelayState } from "./relay.js";
+export type { SaveStorage, SaveUpload } from "./saves.js";
+export type { RelayCommand, RelayView, SaveInfo } from "../relay.js";
 export {
   differences,
   fingerprint,
