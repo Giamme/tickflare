@@ -1,7 +1,8 @@
 ---
 layout: home
 title: Tickflare
-titleTemplate: Multiplayer rooms on Cloudflare
+titleTemplate: Multiplayer game framework for Cloudflare Durable Objects
+description: Build multiplayer games on Cloudflare without running servers. Each room is one Durable Object; you write the rules in TypeScript. Open source.
 ---
 
 <script setup>
@@ -70,38 +71,35 @@ The room is a dozen lines, because it never runs the game. The game is `sim.js`,
 
 </div>
 
-To run it yourself:
+To run it yourself, start a project from it. Open the page in two tabs: each is another player.
 
-<ol class="tf-steps">
-<li>
-
-Install Tickflare and Wrangler.
+<div v-show="mode === 'event'">
 
 ```sh
-npm install tickflare
-npm install -D wrangler esbuild
+npx tickflare new my-game --template turns
+cd my-game
+npm run dev
 ```
 
-</li>
-<li>
-
-Bundle the client for the page.
+</div>
+<div v-show="mode === 'sync'">
 
 ```sh
-npx esbuild tickflare/client --bundle --format=esm --outfile=public/tickflare-client.js
+npx tickflare new my-game --template arena
+cd my-game
+npm run dev
 ```
 
-</li>
-<li>
-
-Run it, and open it in two tabs.
+</div>
+<div v-show="mode === 'lockstep'">
 
 ```sh
-npx wrangler dev
+npx tickflare new my-game --template lockstep
+cd my-game
+npm run dev
 ```
 
-</li>
-</ol>
+</div>
 
 ::::
 

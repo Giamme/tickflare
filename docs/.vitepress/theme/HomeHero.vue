@@ -4,7 +4,7 @@ import { withBase } from "vitepress";
 import ModeDemos from "./ModeDemos.vue";
 import { data as release } from "./release.data";
 
-const install = "npm install tickflare";
+const install = "npx tickflare new my-game";
 const copied = ref(false);
 
 async function copy(): Promise<void> {

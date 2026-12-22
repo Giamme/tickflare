@@ -17,6 +17,7 @@ git clone https://github.com/Giamme/tickflare && cd tickflare
 npm install
 npm test            # the suite, inside workerd, Cloudflare's runtime
 npm run typecheck
+npm run check:starter  # what `npx tickflare new` makes, from each template
 npm run docs:dev    # the documentation site on http://localhost:5173
 npm run dev         # the tic-tac-toe example on http://localhost:8787
 ```

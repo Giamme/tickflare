@@ -10,7 +10,9 @@
   const ctx = canvas.getContext("2d");
   const k = canvas.width / 1000;
 
-  const accounts = new AccountClient(); // a guest until they sign up
+  // A guest until they sign up. Kept per tab, so that two tabs are two players:
+  // without `storage` a guest is the same player in every tab, and on every visit.
+  const accounts = new AccountClient({ storage: sessionStorage });
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   // The client runs the simulation over the room's turns. After a reload it
   // starts from the room's latest snapshot, then carries on live.

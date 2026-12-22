@@ -1,3 +1,7 @@
+---
+description: "What Tickflare is: authoritative multiplayer rooms on Cloudflare Durable Objects, in TypeScript, for turn-based, co-op, .io-style and strategy games."
+---
+
 # What Tickflare is
 
 Tickflare is a multiplayer game framework for [Cloudflare Workers](https://developers.cloudflare.com/workers/) and [Durable Objects](https://developers.cloudflare.com/durable-objects/).
@@ -29,6 +33,8 @@ Tickflare is aimed at games where an authoritative server and a few tens of mill
 - strategy games, including real-time strategy with many units
 
 Games that need UDP and rollback netcode are out of scope: shooters, fighting games and sim racing. Durable Objects speak TCP (WebSockets), and Tickflare doesn't try to hide that.
+
+[Compared with others](./comparison) says when Colyseus, PartyServer or a plain Durable Object is the better choice.
 
 ## Three ways to keep players in sync
 

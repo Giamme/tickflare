@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { defineConfig, type DefaultTheme } from "vitepress";
+import { SITE, describe, previewTags, writeForAssistants } from "./meta";
 import { readRelease } from "./release";
 
 // The version in the navigation is the one in package.json, which the release commit writes.
@@ -26,6 +27,7 @@ const guide: DefaultTheme.SidebarItem[] = [
       { text: "What Tickflare is", link: "/guide/introduction" },
       { text: "Getting started", link: "/guide/getting-started" },
       { text: "Examples", link: "/guide/examples" },
+      { text: "Compared with others", link: "/guide/comparison" },
     ],
   },
   {
@@ -91,8 +93,15 @@ export default defineConfig({
   cleanUrls: true,
   ignoreDeadLinks: [/^https?:\/\/localhost/],
   lastUpdated: true,
-  sitemap: { hostname: "https://tickflare.gridpaper.dev" },
+  sitemap: { hostname: SITE },
   head: [["link", { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }]],
+  transformPageData(page, { siteConfig }) {
+    describe(page, siteConfig.srcDir);
+  },
+  transformHead: ({ pageData, title, description }) => previewTags(pageData, title, description),
+  buildEnd({ srcDir, outDir }) {
+    writeForAssistants(srcDir, outDir, [...guide, ...reference]);
+  },
   markdown: { theme: { light: "github-light", dark: "github-dark" } },
   themeConfig: {
     logo: "/favicon.svg",

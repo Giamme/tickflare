@@ -21,7 +21,13 @@
     "websocket",
     "state-sync",
     "lockstep",
-    "matchmaking"
+    "matchmaking",
+    "game",
+    "gamedev",
+    "game-framework",
+    "realtime",
+    "godot",
+    "unity"
   ],
   "type": "module",
   "exports": {
@@ -40,6 +46,10 @@
     "dist",
     "src",
     "tools",
+    "docs/snippets/arena",
+    "docs/snippets/lockstep",
+    "docs/snippets/turns",
+    "!docs/snippets/*/public/tickflare-client.js",
     "CHANGELOG.md"
   ],
   "publishConfig": {
@@ -58,6 +68,7 @@
     "prepare": "npm run build",
     "build:example": "esbuild src/client/index.ts --bundle --format=esm --outfile=examples/tic-tac-toe/public/tickflare-client.js && esbuild src/client/index.ts --bundle --format=esm --outfile=examples/arena/public/tickflare-client.js && esbuild src/client/index.ts --bundle --format=esm --outfile=examples/skirmish/public/tickflare-client.js && esbuild src/client/index.ts --bundle --format=esm --outfile=examples/ranked/public/tickflare-client.js",
     "typecheck": "tsc --noEmit",
+    "check:starter": "node scripts/check-starter.mjs",
     "test": "vitest run",
     "docs:dev": "npm --prefix docs install && npm --prefix docs run dev",
     "docs:build": "npm --prefix docs ci && npm --prefix docs run build"
@@ -71,6 +82,7 @@
     "wrangler": "^4.160.0"
   },
   "bin": {
+    "tickflare": "tools/tickflare.mjs",
     "tickflare-rooms": "tools/rooms-report.mjs"
   }
 }

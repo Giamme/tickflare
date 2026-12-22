@@ -9,7 +9,9 @@
   const ctx = canvas.getContext("2d");
   const k = canvas.width / 100;
 
-  const accounts = new AccountClient(); // a guest until they sign up
+  // A guest until they sign up. Kept per tab, so that two tabs are two players:
+  // without `storage` a guest is the same player in every tab, and on every visit.
+  const accounts = new AccountClient({ storage: sessionStorage });
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const room = new RoomClient(`${scheme}://${location.host}/rooms/arena`, { token: accounts.tokenSource });
 

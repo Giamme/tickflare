@@ -1,3 +1,7 @@
+---
+description: "Four complete multiplayer games to play and to read: tic-tac-toe, a real-time arena, a lockstep skirmish and ranked matchmaking, each on Cloudflare Workers."
+---
+
 # Examples
 
 The repository has four complete games in [`examples/`](https://github.com/Giamme/tickflare/tree/main/examples). Each is a Worker with its rooms and a single page, and each is deployed, to play in two tabs or with someone else:
@@ -32,7 +36,7 @@ Shows: commands and `reject()`, seats and `seatTimeoutMs`, a turn clock with `se
 
 [Play it](https://tickflare-arena.gridpaper.dev) · [`examples/arena`](https://github.com/Giamme/tickflare/tree/main/examples/arena)
 
-A real-time room at 20 ticks a second: click to move a dot and eat pellets. Your own dot sets off on the click, ahead of the room's answer. It is also a row of rooms: walk into the left or right wall and the dot is handed to the arena next door, and dots near a wall are visible from the other side.
+A real-time room at 20 ticks a second: click to move a dot, eat pellets to grow, and eat dots smaller than yours. Bots keep you company while there are few players. Your own dot sets off on the click, ahead of the room's answer. It is also a row of rooms: walk into the left or right wall and the dot is handed to the arena next door, and dots near a wall are visible from the other side.
 
 Shows: `tickRate` and `onTick`, patches, `Interpolator`, `BufferedInterpolator`, `Predictor`, `movePlayer` and `onArrive`, `signal` and `onSignal`.
 

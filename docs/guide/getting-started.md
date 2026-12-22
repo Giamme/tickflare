@@ -1,8 +1,22 @@
+---
+description: "Make a multiplayer game on Cloudflare Durable Objects: one command for a working project, or every file by hand in about ten minutes."
+---
+
 # Getting started
 
-This page builds a small shared counter from an empty folder: a room that players connect to, a Worker in front of it, and a web page. Anyone with the page open can press the button, and everyone sees the count change. It takes about ten minutes.
+The short way is one command. It asks which kind of game to start from (real-time, turn-based or lockstep), writes it into a new folder and installs it:
 
-You need Node 22 or later. A Cloudflare account is only needed to deploy at the end.
+```sh
+npx tickflare new my-game
+cd my-game
+npm run dev
+```
+
+Open <http://localhost:8787> in two tabs, and you are two players. The rest of this page does the same by hand, so that you know what each file is for.
+
+It builds a small shared counter from an empty folder: a room that players connect to, a Worker in front of it, and a web page. Anyone with the page open can press the button, and everyone sees the count change. It takes about ten minutes.
+
+Either way you need Node 22 or later. A Cloudflare account is only needed to deploy at the end.
 
 ## Install
 
@@ -134,7 +148,8 @@ Run `npx wrangler types` to generate `worker-configuration.d.ts`, with the Worke
 <script type="module">
   import { AccountClient, RoomClient } from "./tickflare-client.js";
 
-  const accounts = new AccountClient();
+  // Kept per tab, so that two tabs are two players.
+  const accounts = new AccountClient({ storage: sessionStorage });
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const room = new RoomClient(`${scheme}://${location.host}/rooms/lobby`, {
     // Asked for a join token before every connection attempt.
@@ -162,6 +177,8 @@ Run `npx wrangler types` to generate `worker-configuration.d.ts`, with the Worke
 </script>
 ```
 
+Every visitor starts as a guest. Kept in `sessionStorage`, a guest lasts as long as the tab, which is what you want while you try things out alone: each tab is another player. Without the `storage` option the guest is kept in `localStorage`, and is the same player in every tab and on the next visit. That is what a finished game wants, and there a second tab takes over from the first.
+
 `room.send()` resolves once the room has applied the command, and rejects with the reason if the room refused it. The client reconnects on its own if the connection drops.
 
 The page imports the client as one file. Bundle it with esbuild:
@@ -176,7 +193,7 @@ npx esbuild tickflare/client --bundle --format=esm --outfile=public/tickflare-cl
 npx wrangler dev
 ```
 
-Open <http://localhost:8787> in two tabs and press the button in each. Reload a tab and the count is still there; close both and come back later, and it still is.
+Open <http://localhost:8787> in two tabs and press the button in one, then in the other: the room refuses the same player twice in a row. Reload a tab and the count is still there; close both and come back later, and it still is.
 
 ## Deploy
 
@@ -194,3 +211,4 @@ Wrangler creates the D1 database and the Durable Object namespace on the first d
 - [State and views](./state-and-views): hidden information, so each player sees only their part.
 - [State sync](./state-sync) and [Lockstep](./lockstep), for real-time games.
 - [Examples](./examples): four complete games in the repository.
+- With a coding assistant: point it at [llms.txt](https://tickflare.gridpaper.dev/llms.txt), which lists this documentation as plain Markdown.
