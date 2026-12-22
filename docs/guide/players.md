@@ -80,7 +80,7 @@ A player has at most one connection to a room. If they open a second tab, the ne
 
 ## Rate limits and message size
 
-Each player may send `maxCommandsPerSecond` frames a second (default 30), with a burst of the same size. Frames over the limit never reach `parseCommand`: commands are refused with `rate_limited`. The allowance belongs to the player, not the connection, so reconnecting doesn't refill it.
+Each player may send `maxCommandsPerSecond` frames a second (default 30), with a burst of the same size. Frames over the limit never reach `parseCommand`: commands are refused with `rate_limited`. The allowance belongs to the player, not the connection, so reconnecting doesn't refill it. The packets of a [relay room](./relay#the-room) have limits of their own.
 
 Frames longer than `maxMessageLength` characters (default 16,384) are refused too. Raise it if your commands are large; keep it low otherwise, since everything a client sends is untrusted.
 
