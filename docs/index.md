@@ -490,7 +490,7 @@ export class Zone extends Room<State, Command, Env> {
 
 ### A mod that a player hosts
 
-For a game that exists already, one player's machine runs it, and the room passes packets to the others without reading them. No port forwarding and no server to rent. When the host drops, the room waits for them, then passes the role on. Saves of the world go to R2, for whoever hosts next. [Relay rooms](/guide/relay)
+For a game that exists already, one player's machine runs it, and the room passes packets to the others without reading them. No port forwarding and no server to rent. When the host drops, the room waits for them, then passes the role on. Saves of the world go to R2, for whoever hosts next. Mods have a client [in Java and in C++](/guide/native-clients). [Relay rooms](/guide/relay)
 
 </div>
 <div>

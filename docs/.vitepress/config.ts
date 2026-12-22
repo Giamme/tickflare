@@ -62,6 +62,7 @@ const guide: DefaultTheme.SidebarItem[] = [
     items: [
       { text: "Connecting from the client", link: "/guide/client" },
       { text: "Godot and Unity", link: "/guide/engines" },
+      { text: "Other languages", link: "/guide/native-clients" },
     ],
   },
   {

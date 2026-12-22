@@ -61,7 +61,7 @@ game.onSend = (bytes) => relay.send(bytes); // a player, to the host
 
 `send(packet, to)` takes a player's id; without `to`, the packet goes to the host. It returns false when there is no line to send on. `sendAll(packet)` sends to everyone else.
 
-A mod is rarely written in TypeScript. The frames are four bytes and your packet, and [the protocol](../reference/protocol#relay-rooms) has all of it, with [test vectors](https://github.com/Giamme/tickflare/blob/main/test/vectors/relay.json).
+A mod is rarely written in TypeScript. There is a client [in Java and one in C++](./native-clients), and the same page says how to write one in another language: the frames are four bytes and your packet.
 
 ### Lines
 
