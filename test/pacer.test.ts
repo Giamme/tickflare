@@ -65,4 +65,39 @@ describe("TurnPacer", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(played.map((p) => p.item)).toEqual([3]);
   });
+
+  it("says how far it is to the next item, twice as fast at double speed", async () => {
+    const target = pacer();
+    expect(target.progress()).toBe(1); // nothing played yet
+    target.push(0);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(target.progress()).toBe(1); // held back, still nothing to draw between
+    await vi.advanceTimersByTimeAsync(50); // plays 0; the next is due 100 ms later
+    expect(target.progress()).toBe(0);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(target.progress()).toBeCloseTo(0.25);
+    await vi.advanceTimersByTimeAsync(175); // late: stays at the end instead of running past it
+    expect(target.progress()).toBe(1);
+
+    for (const item of [1, 2, 3, 4]) target.push(item);
+    expect(target.progress()).toBe(1); // building its reserve up again
+    await vi.advanceTimersByTimeAsync(100); // plays 1 with more waiting than the reserve: 50 ms to the next
+    expect(target.progress()).toBe(0);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(target.progress()).toBeCloseTo(0.5);
+
+    target.clear();
+    expect(target.progress()).toBe(1);
+  });
+
+  it("measures the time to the next item without a reserve too, and is at 0 while an item plays", async () => {
+    const during: number[] = [];
+    const target: TurnPacer<number> = new TurnPacer<number>(100, 0, () => during.push(target.progress()));
+    target.push(0);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(target.progress()).toBeCloseTo(0.6);
+    target.push(1);
+    expect(during).toEqual([0, 0]);
+    expect(target.progress()).toBe(0);
+  });
 });

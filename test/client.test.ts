@@ -630,6 +630,24 @@ describe("LockstepClient in a room whose players ask for the turns", () => {
     client.close();
   });
 
+  it("says how far it is to the next turn, for drawing between turns", async () => {
+    const { client, socket, turns } = await connected("p1");
+    expect(client.ready).toBe(true);
+    expect(client.turnProgress()).toBe(1); // caught up, and no live turn yet
+    turns(1, 1, "p2");
+    expect(client.turnProgress()).toBe(0);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(client.turnProgress()).toBeCloseTo(0.4);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(client.turnProgress()).toBe(1);
+    turns(2, 1, "p2");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(client.turnProgress()).toBeCloseTo(0.1);
+    socket.drop(1006);
+    expect(client.turnProgress()).toBe(1); // nothing to draw between until it has caught up
+    client.close();
+  });
+
   it("waits a little longer than the player before it, so that only one takes over", async () => {
     const { client, asks } = await connected("p2");
     await vi.advanceTimersByTimeAsync(189);

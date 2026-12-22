@@ -183,6 +183,24 @@ export class LockstepClient<Input = unknown, Sim = unknown> {
     return this.#turn;
   }
 
+  /**
+   * How far the game is from the turn the simulation is at to the next one,
+   * for drawing between turns: 0 when the turn has just run, 1 when the next
+   * is due. Draw each unit this far along from where it was a turn ago to
+   * where it is now:
+   *
+   *     const t = client.turnProgress();
+   *     drawAt(before.x + (now.x - before.x) * t);
+   *
+   * It stays at 1 while a turn is late, so units wait where they are, and
+   * runs twice as fast while the client plays off turns that arrived in a
+   * bunch. It is 1 while there is nothing to draw between: before the first
+   * live turn, and while catching up.
+   */
+  turnProgress(): number {
+    return this.#ready ? (this.#pacer?.progress() ?? 1) : 1;
+  }
+
   /** True once the simulation has caught up with the room. */
   get ready(): boolean {
     return this.#ready;
