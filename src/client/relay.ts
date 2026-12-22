@@ -1,8 +1,9 @@
 import type { Player } from "../protocol.js";
-import { linkOf, readRelayFrame, relayFrame, RELAY_VERSION, TO_EVERYONE, type RelayCommand, type RelayView } from "../relay.js";
+import { linkOf, readRelayFrame, relayFrame, RELAY_VERSION, TO_EVERYONE, type RelayCommand, type RelayView, type SaveInfo } from "../relay.js";
 import { RoomClient, type CloseDetail, type ConnectionStatus } from "./index.js";
 import { packetLines, type PacketLine } from "./packets.js";
-import type { TokenSource } from "./token.js";
+import { sendSave, takeSave, type LoadedSave } from "./saves.js";
+import { roomIn, withFreshToken, type TokenSource } from "./token.js";
 
 /** What a `RelayClient` reports and how it connects. */
 export interface RelayClientOptions {
@@ -88,7 +89,7 @@ export class RelayClient {
       ...(options.token ? { token: options.token } : {}),
       ...(options.reconnect === false ? { reconnect: false } : {}),
     });
-    this.#line = { receive: (frame) => this.#receive(frame) };
+    this.#line = { url: String(url), receive: (frame) => this.#receive(frame) };
     // The connection is under way, and nothing arrives on it before this returns.
     packetLines.set(this.#room, this.#line);
   }
@@ -206,6 +207,37 @@ export class RelayClient {
   giveHost(to: string): Promise<void> {
     this.flush();
     return this.#room.send({ k: "give", to });
+  }
+
+  /**
+   * The host uploads a save of the world, straight to R2 and in parts, and
+   * becomes the one everyone's `view.save` names once it is complete. A
+   * part that fails is sent again, twice. Rejects with a `SaveFailed`: with
+   * `not_host`, if this player is not the host or is no longer by the end.
+   * Needs a room with `saves`.
+   */
+  async save(data: Uint8Array | Blob): Promise<SaveInfo> {
+    return sendSave((path) => this.#http(path), data);
+  }
+
+  /**
+   * Downloads a save: the latest, or one that the room still keeps, by id.
+   * Undefined if there is none. For who has a seat in the room, so connect
+   * first. Rejects with a `SaveFailed` if it cannot be had, or if what
+   * arrives is not what was uploaded.
+   */
+  async load(id = "latest"): Promise<LoadedSave | undefined> {
+    return takeSave((path) => this.#http(path), id);
+  }
+
+  /** The address of something in the room for a plain HTTP request, with a token that is good now. */
+  async #http(path: string): Promise<string> {
+    const { token } = this.#options;
+    const room = this.#line.url!;
+    const url = new URL(token ? await withFreshToken(room, roomIn(room), token) : room);
+    url.protocol = url.protocol === "ws:" || url.protocol === "http:" ? "http:" : "https:";
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/${path}`;
+    return url.toString();
   }
 
   /**

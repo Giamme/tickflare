@@ -45,7 +45,8 @@ export { produce } from "./draft.js";
 export { decodePatchFrame } from "../binary.js";
 export { LockstepClient, type LockstepClientOptions } from "./lockstep.js";
 export { RelayClient, type RelayClientOptions } from "./relay.js";
-export type { RelayCommand, RelayView } from "../relay.js";
+export { SaveFailed, type LoadedSave } from "./saves.js";
+export type { RelayCommand, RelayView, SaveInfo } from "../relay.js";
 export {
   differences,
   fingerprint,
@@ -521,6 +522,7 @@ export class RoomClient<View = unknown, Command = unknown> {
     this.#socket = socket;
     const line = packetLines.get(this);
     if (line) line.socket = undefined;
+    if (line) line.url = this.#url;
     /** The keys the room has defined on this connection, by number. */
     const keys: string[] = [];
 

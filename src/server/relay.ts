@@ -1,4 +1,5 @@
 import type { Player } from "../protocol.js";
+import { PLAYER_HEADER, ROOM_HEADER } from "./gateway.js";
 import {
   LAST_LINK,
   linkOf,
@@ -9,8 +10,10 @@ import {
   TO_HOST,
   type RelayCommand,
   type RelayView,
+  type SaveInfo,
 } from "../relay.js";
 import { RateLimiter } from "./limiter.js";
+import { ObjectSigner, partBytesFor, type SaveStorage, type SaveUpload } from "./saves.js";
 import { passPackets, reject, Rejection, Room, setHostTimer } from "./room.js";
 
 /** What a relay room keeps. */
@@ -25,6 +28,10 @@ export interface RelayState {
   links: Record<string, number>;
   /** The number the latest connection was given. */
   lastLink: number;
+  /** The saves that are kept, the latest first. */
+  saves?: SaveInfo[];
+  /** The save the host is sending. */
+  upload?: SaveUpload | null;
 }
 
 /** Who packets come from and go to, worked out from the state once for every change to it. */
@@ -103,6 +110,30 @@ export class RelayRoom<Env = Cloudflare.Env> extends Room<RelayState, RelayComma
    */
   protected playersMayTalk = false;
 
+  /**
+   * Where saves of the world go. Set it, and the host can upload them and
+   * everyone with a seat in the room can download them, straight to and from
+   * R2: see `RelayClient.save` and `RelayClient.load`.
+   *
+   *     protected override saves = {
+   *       bucket: this.env.SAVES,
+   *       bucketName: "my-saves",
+   *       endpoint: this.env.R2_ENDPOINT,
+   *       accessKeyId: this.env.R2_ACCESS_KEY_ID,
+   *       secretAccessKey: this.env.R2_SECRET_ACCESS_KEY,
+   *     };
+   */
+  protected saves: SaveStorage | undefined;
+
+  /** How many saves are kept. Older ones are deleted when a new one is complete. */
+  protected keepSaves = 3;
+
+  /** The largest save the room takes, in bytes. */
+  protected maxSaveBytes = 1024 * 1024 * 1024;
+
+  /** How long the URLs for an upload or a download work, in seconds. At most a week. */
+  protected saveUrlSeconds = 60 * 60;
+
   /** The latest connection of each player. */
   #sockets = new Map<string, WebSocket>();
   #routes: Routes | undefined;
@@ -144,6 +175,9 @@ export class RelayRoom<Env = Cloudflare.Env> extends Room<RelayState, RelayComma
    */
   protected onHostChange(_host: string | null, _before: string | null): void {}
 
+  /** A save is complete, and the latest from now on. */
+  protected onSave(_save: SaveInfo): void {}
+
   /** The player who is the host, or null. */
   protected get host(): string | null {
     return this.state.host;
@@ -182,8 +216,8 @@ export class RelayRoom<Env = Cloudflare.Env> extends Room<RelayState, RelayComma
   }
 
   protected override view(): RelayView {
-    const { host, running, hostUntil, links } = this.state;
-    return { relay: RELAY_VERSION, host, running, hostUntil, links, maxPacket: this.maxPacketBytes };
+    const { host, running, hostUntil, links, saves } = this.state;
+    return { relay: RELAY_VERSION, host, running, hostUntil, links, maxPacket: this.maxPacketBytes, save: saves?.[0] ?? null };
   }
 
   #connecting(player: Player): void {
@@ -246,11 +280,165 @@ export class RelayRoom<Env = Cloudflare.Env> extends Room<RelayState, RelayComma
     setHostTimer(this, undefined);
     if (before === host) return;
     state.host = host;
+    // What the last host was still sending is not the world the next one goes on from.
+    this.#abandonUpload();
     try {
       this.onHostChange(host, before);
     } catch (err) {
       console.error("[tickflare] onHostChange() failed:", err);
     }
+  }
+
+  /** Durable Object entry point for connections and HTTP requests from the gateway. Tickflare's: override `onHttp` instead. */
+  override async fetch(request: Request): Promise<Response> {
+    const player = request.headers.get(PLAYER_HEADER);
+    const room = request.headers.get(ROOM_HEADER);
+    // `{prefix}/{room}/saves` and one step below it. The rest is for `onHttp`.
+    const path = new URL(request.url).pathname.split("/");
+    const at = path.at(-1) === "saves" && path.at(-2) === room ? path.length - 1 : path.length - 2;
+    const forSaves = path[at] === "saves" && path[at - 1] === room;
+    if (!this.saves || !forSaves || player === null || request.headers.has("Upgrade")) return super.fetch(request);
+    try {
+      return await this.#serveSaves(this.saves, request, player, `${room}`, path[at + 1]);
+    } catch (err) {
+      if (err instanceof SaveError) return Response.json({ error: err.code, message: err.message }, { status: err.status });
+      console.error("[tickflare] a save failed:", err);
+      return Response.json({ error: "internal_error", message: "Something went wrong." }, { status: 500 });
+    }
+  }
+
+  /**
+   * `POST saves` starts an upload and `POST saves/{id}` completes it, both
+   * for the host. `GET saves` lists what is kept, and `GET saves/{id}` or
+   * `GET saves/latest` says where to download it, both for who has a seat:
+   * the gateway knows who someone is, and only the room whom it lets in.
+   */
+  async #serveSaves(storage: SaveStorage, request: Request, player: string, room: string, id: string | undefined): Promise<Response> {
+    const folder = `${storage.prefix ?? "saves/"}${room}/`;
+    const signer = new ObjectSigner(storage, this.saveUrlSeconds);
+    if (request.method === "GET") {
+      const { saves, seated } = await this.#read((state) => ({
+        saves: state.saves ?? [],
+        seated: this.players.some((other) => other.id === player),
+      }));
+      if (!seated) throw new SaveError(403, "no_seat", "Saves are for the players of this room: connect to it first.");
+      if (id === undefined) return Response.json({ saves });
+      const save = id === "latest" ? saves[0] : saves.find((kept) => kept.id === id);
+      if (!save) throw new SaveError(404, "no_such_save", "There is no such save, or it is no longer kept.");
+      return Response.json({ save, url: await signer.download(folder + save.id), expires: signer.expires });
+    }
+    if (request.method !== "POST") throw new SaveError(405, "method_not_allowed", "GET or POST.");
+
+    const body = (await request.json().catch(() => null)) as { size?: unknown; sha256?: unknown; parts?: unknown } | null;
+    if (id !== undefined) return Response.json({ save: await this.#completeUpload(storage, player, folder, id, body?.parts) });
+
+    const { size, sha256 = null } = body ?? {};
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) {
+      throw new SaveError(400, "invalid_size", "Say how many bytes the save has, as `size`.");
+    }
+    if (size > this.maxSaveBytes) throw new SaveError(413, "too_large", `A save has ${this.maxSaveBytes} bytes at most.`);
+    if (sha256 !== null && !(typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256))) {
+      throw new SaveError(400, "invalid_sha256", "`sha256` is 64 digits of lower case hex.");
+    }
+    if ((await this.#read((state) => state.host)) !== player) throw notHost();
+
+    const save = crypto.randomUUID();
+    const key = folder + save;
+    const partBytes = partBytesFor(size);
+    const parts = Math.ceil(size / partBytes);
+    const { uploadId } = await storage.bucket.createMultipartUpload(key);
+    const started = await this.act(() => {
+      if (this.state.host !== player) reject("not_host");
+      this.#abandonUpload();
+      // Saved now also where the room ticks: what is in the bucket and what the room knows of it
+      // must not come apart in a restart.
+      this.saveNow();
+      this.state.upload = { id: save, key, uploadId, size, parts, sha256 };
+    });
+    if (!started.ok) {
+      await storage.bucket.resumeMultipartUpload(key, uploadId).abort();
+      throw notHost();
+    }
+    const urls: string[] = [];
+    for (let part = 1; part <= parts; part++) {
+      urls.push(await signer.uploadPart(key, uploadId, part, Math.min(partBytes, size - (part - 1) * partBytes)));
+    }
+    return Response.json({ id: save, partBytes, parts: urls, expires: signer.expires });
+  }
+
+  async #completeUpload(storage: SaveStorage, player: string, folder: string, id: string, etags: unknown): Promise<SaveInfo> {
+    const known = await this.#read(({ host, upload, saves }) => ({ host, upload, done: saves?.find((save) => save.id === id) }));
+    // Asked again, by a client that did not hear the answer.
+    if (known.done) return known.done;
+    if (known.host !== player) throw notHost();
+    const { upload } = known;
+    if (upload?.id !== id) throw new SaveError(404, "no_such_upload", "This upload was given up for a newer one, or never started.");
+    if (!Array.isArray(etags) || etags.length !== upload.parts || !etags.every((etag) => typeof etag === "string")) {
+      throw new SaveError(400, "invalid_parts", `\`parts\` is the ETag of each of the ${upload.parts} parts, in order.`);
+    }
+    const { key, size, sha256 } = upload;
+    let object: R2Object | null;
+    try {
+      object = await storage.bucket
+        .resumeMultipartUpload(key, upload.uploadId)
+        .complete((etags as string[]).map((etag, at) => ({ partNumber: at + 1, etag: etag.replaceAll('"', "") })));
+    } catch (err) {
+      // It may have been completed by a request whose end the room did not live to see.
+      object = await storage.bucket.head(key);
+      if (!object) throw new SaveError(409, "incomplete", `R2 could not put the parts together: ${String(err)}`);
+    }
+    const wrong = object.size !== size;
+    const save: SaveInfo = { id, size, sha256, by: player, at: Date.now() };
+    const kept = await this.act(() => {
+      const state = this.state;
+      if (state.upload?.id !== id) reject("no_such_upload");
+      this.saveNow();
+      state.upload = null;
+      if (wrong) return;
+      state.saves ??= [];
+      state.saves.unshift(save);
+      const old = state.saves.splice(Math.max(1, Math.floor(this.keepSaves))).map((gone) => folder + gone.id);
+      if (old.length > 0) this.defer(() => storage.bucket.delete(old));
+      try {
+        this.onSave(save);
+      } catch (err) {
+        console.error("[tickflare] onSave() failed:", err);
+      }
+    });
+    if (kept.ok && !wrong) return save;
+    // Completed twice at once: the other request has it.
+    const done = await this.#read(({ saves }) => saves?.find((other) => other.id === id));
+    if (done) return done;
+    await storage.bucket.delete(key);
+    if (wrong) throw new SaveError(400, "wrong_size", `${object.size} bytes arrived, not ${size}.`);
+    throw notHost();
+  }
+
+  /** What `pick` finds in the state, from outside a hook. */
+  async #read<Found>(pick: (state: RelayState) => Found): Promise<Found> {
+    let found: Found | undefined;
+    await this.act(() => {
+      // A copy: inside a hook, what is read from the state is good for that hook only.
+      const text = JSON.stringify(pick(this.state)) as string | undefined;
+      if (text !== undefined) found = JSON.parse(text) as Found;
+    });
+    return found as Found;
+  }
+
+  /** Lets go of what the host was sending. Call from inside a hook. */
+  #abandonUpload(): void {
+    const { upload } = this.state;
+    if (!upload) return;
+    this.state.upload = null;
+    const { key, uploadId } = upload;
+    const { saves } = this;
+    if (!saves) return;
+    this.defer(async () => {
+      // R2 gives up what is unfinished after a week, so it does not matter if this fails. And it
+      // may be finished: completed for a request that the room did not live to see the end of.
+      await saves.bucket.resumeMultipartUpload(key, uploadId).abort().catch(() => {});
+      await saves.bucket.delete(key);
+    });
   }
 
   /** The routes as the state has them now. */
@@ -305,6 +493,19 @@ export class RelayRoom<Env = Cloudflare.Env> extends Room<RelayState, RelayComma
     return undefined;
   }
 }
+
+/** Why a request about a save was refused, as its answer says it. */
+class SaveError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const notHost = () => new SaveError(403, "not_host", "Only the host saves the world.");
 
 function pass(ws: WebSocket, frame: ArrayBuffer): void {
   try {

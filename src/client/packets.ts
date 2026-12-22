@@ -7,6 +7,8 @@
 export interface PacketLine {
   /** A binary frame arrived. */
   receive(frame: ArrayBuffer): void;
+  /** The URL of the room as it was given, or of the one the player was moved to since. */
+  url?: string;
   /** The connection to send on, while there is one. */
   socket?: WebSocket | undefined;
 }

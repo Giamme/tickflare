@@ -281,7 +281,7 @@ A [relay room](../guide/relay) passes binary frames between its players. Everyth
 **The view** says who is connected and who is the host:
 
 ```json
-{ "relay": 1, "host": "ana", "running": true, "hostUntil": null, "links": { "ana": 1, "ben": 4 }, "maxPacket": 4194304 }
+{ "relay": 1, "host": "ana", "running": true, "hostUntil": null, "links": { "ana": 1, "ben": 4 }, "maxPacket": 4194304, "save": null }
 ```
 
 - `relay` is the version of what this section describes. Do not go on with one you do not know.
@@ -289,6 +289,7 @@ A [relay room](../guide/relay) passes binary frames between its players. Everyth
 - `hostUntil`, while the host is away, is when the room gives the role up for them, in epoch milliseconds by its own clock.
 - `links` has every player who is connected, with **the number of their connection**, from 1 to 65534. Every connection gets a new number, also when it takes the place of one that was still open.
 - `maxPacket` is the longest packet the room passes on, in bytes.
+- `save` is the latest [save](#saves), or null.
 
 **A frame** is a header of four bytes and what follows it. Whole numbers are little-endian.
 
@@ -317,4 +318,23 @@ The room changes bytes 2 and 3 and nothing else. `a1 00 ff ff 01 02 03` takes th
 
 The first and the last are refused with `not_host` to anyone else.
 
-[Test vectors](https://github.com/Giamme/tickflare/blob/main/test/vectors/relay.json) have frames as hex with the number and the packets they hold, and frames that a reader has to refuse.
+### Saves
+
+A relay room with a bucket for [saves](../guide/relay#saves) answers plain HTTP requests under its own URL, with the same token as the WebSocket: `https://my-game.example/worlds/<roomId>/saves?token=<token>`. Bodies are JSON both ways.
+
+A save is `{ "id", "size", "sha256", "by", "at" }`: its name, its length in bytes, its hash in lower case hex or null, the player who sent it, and when it was complete in epoch milliseconds.
+
+| Request | Answer |
+| --- | --- |
+| `POST …/saves` with `{ "size", "sha256"? }` | For the host. `{ "id", "partBytes", "parts": [url, …], "expires" }` |
+| `POST …/saves/<id>` with `{ "parts": [etag, …] }` | For the host. `{ "save" }`: it is complete, and the latest |
+| `GET …/saves` | `{ "saves": [save, …] }`, the latest first |
+| `GET …/saves/<id>`, or `…/saves/latest` | `{ "save", "url", "expires" }` |
+
+To upload, ask with the size; send each part of the file, `partBytes` long but for the last, with a `PUT` to its URL and a `Content-Length`; keep the `ETag` header of each answer; and hand them in, in order. To download, `GET` the `url`. These URLs carry their own permission: send no token to them, and show them to nobody. They stop working at `expires`. Parts may go in any order and at the same time, and one that failed can be sent again. The last `POST` may be repeated if its answer was lost.
+
+A refusal is `{ "error", "message" }`: `not_host` or, for someone without a seat in the room, `no_seat` (403), `no_such_save` or `no_such_upload` (404), `invalid_size`, `invalid_sha256`, `invalid_parts` or `wrong_size` (400), `too_large` (413), `incomplete` (409: R2 does not have all the parts), `internal_error` (500). A new upload, and a new host, end the one before.
+
+### Test vectors
+
+[These](https://github.com/Giamme/tickflare/blob/main/test/vectors/relay.json) have frames as hex with the number and the packets they hold, and frames that a reader has to refuse.
