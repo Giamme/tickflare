@@ -21,7 +21,7 @@ npm run docs:dev    # the documentation site on http://localhost:5173
 npm run dev         # the tic-tac-toe example on http://localhost:8787
 ```
 
-The Godot and Unity clients have tests of their own in `clients/`, which CI runs in Godot and on .NET. You need neither to change the TypeScript side, but a change to the protocol has to keep them passing.
+The Godot and Unity clients have tests of their own in `clients/`, which CI runs in Godot and on .NET, and so do the [Java](clients/java/README.md) and [C++](clients/cpp/README.md) clients for relay rooms. You need none of them to change the TypeScript side, but a change to the protocol has to keep them passing.
 
 ## What a pull request needs
 

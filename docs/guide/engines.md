@@ -152,6 +152,8 @@ One difference from the browser: the browser's predictor never touches the room'
 
 ## What they do not have yet
 
+**Relay rooms.** Neither client has the packets of a [relay room](./relay). The [Java and C++ clients](./native-clients) do, and that page says what it takes to add them.
+
 **Spectators.** Neither client can [watch a room without a seat](./spectators) yet.
 
 **Lockstep.** A lockstep client runs the game's simulation itself, and every client has to compute exactly the same thing. Between engines that is out of reach: GDScript, C# and JavaScript write numbers as text differently, and the room compares hashes as text. Within one engine it is possible, if the simulation keeps to integer arithmetic and away from the engine's physics, which is not deterministic across machines, and if the game hashes its own state. Neither client has it yet; a game in Godot or Unity uses event mode or state sync.

@@ -6,8 +6,20 @@
   "durable_objects": {
     "bindings": [
       { "name": "SHAPES", "class_name": "ShapesRoom" },
-      { "name": "TICKS", "class_name": "TickRoom" }
+      { "name": "TICKS", "class_name": "TickRoom" },
+      { "name": "WORLDS", "class_name": "World" },
+      { "name": "STRICT_WORLDS", "class_name": "StrictWorld" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShapesRoom", "TickRoom"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShapesRoom", "TickRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["World", "StrictWorld"] }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SAVES",
+      "bucket_name": "client-test-saves",
+      "local_dev": { "experimental_s3_credentials": { "accessKeyId": "local", "secretAccessKey": "local-secret" } }
+    }
+  ]
 }
