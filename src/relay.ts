@@ -50,6 +50,22 @@ export interface RelayView {
   links: Record<string, number>;
   /** The longest packet the room passes on, in bytes. */
   maxPacket: number;
+  /** The latest save of the world, or null while there is none. */
+  save: SaveInfo | null;
+}
+
+/** What a relay room knows of a save. The file itself is in R2. */
+export interface SaveInfo {
+  /** What it is called in this room. */
+  id: string;
+  /** How long the file is, in bytes. */
+  size: number;
+  /** Its SHA-256 in hex, as the host who sent it worked it out, or null if they did not say. */
+  sha256: string | null;
+  /** The player who sent it. */
+  by: string;
+  /** When it was complete, in epoch milliseconds by the room's clock. */
+  at: number;
 }
 
 /** The number of a player's connection, if they have one. An id can be the name of something every object has. */

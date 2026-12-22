@@ -408,6 +408,15 @@ export class Relayed extends RelayRoom {
   protected override maxFramesPerSecond = 200;
   protected override rooms = this.env.RELAYS;
   protected override hostGraceMs = 250;
+  protected override keepSaves = 2;
+  protected override maxSaveBytes = 40 * 1024 * 1024;
+  protected override saves = {
+    bucket: this.env.REPLAYS,
+    bucketName: "worlds",
+    endpoint: "https://s3.test/local/",
+    accessKeyId: "an-id",
+    secretAccessKey: "a-secret",
+  };
   #changes: string[] = [];
 
   protected override mayHost(player: Player): boolean {
