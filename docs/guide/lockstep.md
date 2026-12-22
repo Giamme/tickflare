@@ -98,7 +98,7 @@ The simulation lives in `client.sim` once it has caught up (`client.ready`), and
 
 - **Turns.** `tickRate` times a second the room closes a turn: whatever inputs arrived since the last one, in arrival order. It does so on a timer of its own, or [when a player's client asks](#letting-the-room-sleep-between-turns). Every player gets the same turn. An input takes effect in the turn the room puts it in, for everyone at once, so there is nothing to predict or roll back.
 - **Players are part of the stream.** Joining, leaving, dropping and reconnecting arrive as entries with `event` set, so every simulation sees them at the same turn. Every way of losing a seat (leaving, `seatTimeoutMs`, `removePlayer`) arrives as `leave`.
-- **Even pacing.** A real network delivers turns in fits. The client holds one turn in reserve (`bufferTurns`, default 1) and advances at the room's pace, so movement doesn't stutter. An order is visible one to two turns after it reaches the room; show the player their click straight away.
+- **Even pacing.** A real network delivers turns in fits. The client holds one turn in reserve (`bufferTurns`, default 1) and advances at the room's pace, so movement doesn't stutter. An order is visible one to two turns after it reaches the room; [show the player their click](#the-wait-for-an-order) straight away.
 - **Catching up.** On every connect and reconnect the client asks the room for what it is missing, then follows the live turns. A client that dropped and still has its simulation is sent the turns it missed. One that has none, after a reload or on another device, starts from the room's latest [snapshot](#snapshots) and the turns since, or from turn 1 of the recording if there is no snapshot. Either way it ends in the same state as everyone else's.
 - **Desyncs.** Every `hashEvery` turns (default 20) each client reports a hash of its simulation: [`fingerprint`](#snapshots) of what `save` returns, or your own `hash(sim)`, a number or a string of at most 64 characters. Without `save` or `hash` nothing is reported. When two players disagree about the same turn, the room records it in the view's `desync`, `onDesync(turn, players)` runs on the server, and every client's `onDesync` fires. One player alone can't trigger it. The room then [finds out where the two differ](#finding-a-desync).
 
@@ -131,6 +131,63 @@ import { differences, runReplay } from "tickflare";
 
 expect(differences(save(runReplay(replay, simulation)), save(runReplay(replay, simulation)))).toEqual([]);
 ```
+
+## Drawing between turns
+
+Turns come ten times a second or so, and a screen draws sixty times. Drawn where the simulation has them, units jump from turn to turn. Draw each one part of the way from where it was a turn ago to where it is now instead. `client.turnProgress()` says how far: 0 when a turn has just run, 1 when the next is due.
+
+```ts
+type Places = Record<string, { x: number; y: number }>;
+let before: Places = {};
+let latest: Places = {};
+/** A copy: `step` changes the simulation in place. */
+const places = (world: World): Places =>
+  Object.fromEntries(Object.entries(world.squads).map(([id, { x, y }]) => [id, { x, y }]));
+
+const client = new LockstepClient<Order, World>(url, {
+  create, step, save, load,
+  onTurn(world) {
+    before = latest;
+    latest = places(world);
+  },
+  // Caught up, maybe over many turns: start from where everything is.
+  onReady(world) {
+    before = latest = places(world);
+  },
+});
+
+function draw() {
+  const t = client.turnProgress();
+  for (const [id, now] of Object.entries(latest)) {
+    const from = before[id] ?? now; // it has just appeared
+    drawSquad(id, from.x + (now.x - from.x) * t, from.y + (now.y - from.y) * t);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+```
+
+- **Keep the earlier places outside the simulation**, as here. What is only for the screen has no business in what `save` returns and the hash covers.
+- **It keeps the pace of the turns the client plays**, not of the ones that arrive: twice as fast while it plays off turns that came in a bunch, and at 1 while a turn is late, so units wait where they are instead of running on to a place the simulation may never put them.
+- **It draws up to one turn behind the simulation**, since a unit reaches its latest place as the next turn is due. At ten turns a second that is a tenth of a second, on top of the wait for the order itself.
+- **Something that jumps on purpose**, such as a unit that respawns across the map, would slide there. Draw it at its latest place when the two are further apart than it can move in a turn.
+
+### The wait for an order
+
+Lockstep predicts nothing, by design. An order takes effect in the turn the room puts it in, on every screen at once, so nothing ever has to be taken back. The price is a wait between the click and the first movement: the trip to the room and back, half a turn on average until the turn closes, and the turns the client holds in reserve (`bufferTurns`). At ten turns a second with one in reserve, that is about 150 ms on top of the round trip.
+
+Players notice a click that nothing answers far more than a unit that sets off a moment late. So answer the click at once, on the player's own screen only, with something that is not part of the simulation: a marker where they clicked, a sound, the unit's "yes, sir".
+
+```ts
+let marker: { x: number; y: number; at: number } | null = null;
+
+canvas.addEventListener("pointerdown", (event) => {
+  marker = { x: event.offsetX, y: event.offsetY, at: performance.now() }; // draw() fades it out
+  client.input({ type: "move", x: event.offsetX, y: event.offsetY });
+});
+```
+
+Do not move the unit itself early: its place is the simulation's to decide, and it would have to jump back when the turn says otherwise. To shorten the wait, raise `tickRate`, or set `bufferTurns: 0` where the network is even. The [skirmish example](./examples#skirmish-lockstep) draws between turns and marks each click.
 
 ## Letting the room sleep between turns
 
@@ -186,7 +243,7 @@ Every client must compute exactly the same thing from the same turns. In practic
 - **Don't read the clock.** Time is the turn number.
 - **Prefer whole numbers.** `+ - * /` and `Math.sqrt` give the same result everywhere. `Math.sin`, `Math.cos` and other transcendental functions are not guaranteed to, across browsers and machines.
 - **Iterate in a fixed order.** Object keys keep insertion order, which is the same on every client because joins arrive in the same order. Don't iterate a `Set` of things that were added in different orders on different clients.
-- **Keep rendering out of `step`.** Draw from `onTurn`, and interpolate between turns for smooth motion.
+- **Keep rendering out of `step`.** Draw from the page's own animation loop, [between turns](#drawing-between-turns) for smooth motion.
 
 ## Replays
 

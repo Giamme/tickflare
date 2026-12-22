@@ -42,7 +42,7 @@ Shows: `tickRate` and `onTick`, patches, `Interpolator`, `BufferedInterpolator`,
 
 Each tab commands a squad and simulates the whole battle itself, at 10 turns a second. A fingerprint on screen shows the tabs agree.
 
-Shows: `LockstepRoom` and `parseInput`, `LockstepClient`, `seededRandom`, `save` and `load` for snapshots and desync detection, catching up on reload.
+Shows: `LockstepRoom` and `parseInput`, `LockstepClient`, `seededRandom`, `save` and `load` for snapshots and desync detection, `turnProgress` for [drawing between turns](./lockstep#drawing-between-turns), a marker that answers a click before its turn comes, catching up on reload.
 
 ## Ranked tic-tac-toe: matchmaking and results
 

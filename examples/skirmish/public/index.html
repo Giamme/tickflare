@@ -80,7 +80,7 @@
               const cx = 60 + Math.floor(sim.random() * (SIZE - 120));
               const cy = 60 + Math.floor(sim.random() * (SIZE - 120));
               const hue = Math.floor(sim.random() * 360);
-              sim.squads[entry.player] = { hue, away: false, units: formation(cx, cy).map((at) => ({ ...at, px: at.x, py: at.y, tx: at.x, ty: at.y })) };
+              sim.squads[entry.player] = { hue, away: false, units: formation(cx, cy).map((at) => ({ ...at, tx: at.x, ty: at.y })) };
             } else if (entry.event === "leave") {
               delete sim.squads[entry.player];
             } else if (entry.event === "disconnect" || entry.event === "reconnect") {
@@ -95,8 +95,6 @@
           }
           for (const squad of Object.values(sim.squads)) {
             for (const unit of squad.units) {
-              unit.px = unit.x;
-              unit.py = unit.y;
               const dx = unit.tx - unit.x;
               const dy = unit.ty - unit.y;
               const distance = Math.sqrt(dx * dx + dy * dy);
@@ -141,7 +139,14 @@
       document.getElementById("replay").href = `/rooms/${room}/replay?token=${token}`;
       addEventListener("hashchange", () => location.reload());
 
-      let turnAt = performance.now();
+      /**
+       * Where every unit was a turn ago and where it is now, by player. The screen draws between
+       * the two. Kept here and not in the simulation, which holds only what the game itself needs.
+       */
+      let before = {};
+      let latest = {};
+      const positions = (sim) =>
+        Object.fromEntries(Object.entries(sim.squads).map(([id, squad]) => [id, squad.units.map(({ x, y }) => ({ x, y }))]));
       /** What the screen shows of the simulation's fingerprint, worked out once a turn. */
       let shown = "";
       const print = (sim) => fingerprint(simulation.save(sim)).slice(0, 8);
@@ -155,10 +160,13 @@
         token: async () => (await guest()).token,
         ...simulation,
         onTurn() {
-          turnAt = performance.now();
+          before = latest;
+          latest = positions(client.sim);
           shown = print(client.sim);
         },
         onReady(sim) {
+          // Just caught up, maybe over many turns: start from where everything is.
+          before = latest = positions(sim);
           shown = print(sim);
         },
         onDesync(turn) {
@@ -194,15 +202,18 @@
         else statusEl.textContent = `Turn ${client.turn} · fingerprint ${shown}`;
 
         if (client.ready) {
-          // Glide from where each unit was last turn to where it is now.
-          const t = Math.min(1, (now - turnAt) / 100);
+          // Glide from where each unit was a turn ago to where it is now, at the pace the client
+          // plays the turns.
+          const t = client.turnProgress();
           for (const [id, squad] of Object.entries(client.sim.squads)) {
             // A squad whose player dropped is faded until they return or their seat runs out.
             ctx.globalAlpha = squad.away ? 0.35 : 1;
             ctx.fillStyle = `hsl(${squad.hue} 70% 50%)`;
-            for (const unit of squad.units) {
+            for (const [n, unit] of squad.units.entries()) {
+              // A squad that has just joined was nowhere a turn ago.
+              const from = before[id]?.[n] ?? unit;
               ctx.beginPath();
-              ctx.arc(unit.px + (unit.x - unit.px) * t, unit.py + (unit.y - unit.py) * t, 7, 0, Math.PI * 2);
+              ctx.arc(from.x + (unit.x - from.x) * t, from.y + (unit.y - from.y) * t, 7, 0, Math.PI * 2);
               ctx.fill();
               if (id === client.you) {
                 ctx.lineWidth = 2;
