@@ -85,6 +85,7 @@ const runs: { id: Runs; what: string }[] = [
   { id: "sync", what: "Rooms run for the whole match" },
   { id: "lockstep", what: "Rooms run, and record the turns" },
   { id: "asked", what: "Rooms sleep between turns" },
+  { id: "relay", what: "Rooms pass packets to a player who hosts" },
 ];
 
 /** Whatever is typed, the sums get a sensible number. */
@@ -162,6 +163,12 @@ const insight = computed(() => {
   if (mode === "asked") {
     const share = Math.round((result.value.secondsAwake / (clean.value.matchMinutes * 60)) * 100);
     return `The rooms are awake only to answer: about ${share}% of a match here. The rest is requests for turns, ten a second from one player's client, and they are cheap.`;
+  }
+  if (mode === "relay") {
+    const batched = estimate({ ...clean.value, messagesPerMinute: clean.value.messagesPerMinute / 3 }).bill.total;
+    return bill.messages > bill.awake
+      ? `Most of this is what the players send, the host's frames included. Packets sent together, a third as many frames, would bring it to ${dollars(batched)}.`
+      : `Most of this is ${count(roomsAwake)} rooms awake around the clock, on average, to pass packets on.`;
   }
   if (roomMessagesAMinute < breakEvenMovesAMinute && asleep < bill.total * 0.8) {
     return `Most of this is ${count(roomsAwake)} rooms awake around the clock, on average. A room here gets only ${inRoom}: a game that can run on moves and timers, with no tick, would cost ${dollars(asleep)}.`;

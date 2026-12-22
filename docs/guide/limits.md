@@ -273,6 +273,10 @@ Seeing across a border is a recipe built on `signal`, not something a room does 
 - **One view for all of them**, no view for each, and none in lockstep rooms.
 - **Not in the Godot and Unity clients.**
 
+## Relay rooms
+
+A [relay room](./relay) passes packets on and runs nothing, so its limits are those of the connection and of the player who hosts. They are listed [in its guide](./relay#limits): everything goes over TCP, the world is up only while someone hosts it, and a new host starts from a save. A frame may be up to 4 MiB, or 32 MiB if you raise `maxPacketBytes`; in every other room binary frames are refused.
+
 ## Clients
 
 The full client is TypeScript, for browsers and Node. The clients for [Godot and Unity](./engines) connect, reconnect, keep the state, send commands, interpolate and predict, in event mode and state sync; their predictors and interpolators replay the same cases as the browser's. Lockstep is not in them: it needs every client to compute the same thing, which only clients of one engine could do, and only with a simulation in integer arithmetic. Neither has been used in a shipped game yet. The Unity client is tested on .NET and not inside the Unity editor, and its WebGL socket has never run.

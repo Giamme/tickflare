@@ -40,7 +40,7 @@ A room synchronises its players in one of three ways. All three share the same r
 | [State sync](./state-sync) | runs `onTick` at a fixed rate and sends each player what changed in their view | action, co-op, `.io` |
 | [Lockstep](./lockstep) | orders everyone's inputs into turns; clients run the simulation | RTS, many units |
 
-[Choosing a mode](./sync-modes) goes into the trade-offs.
+[Choosing a mode](./sync-modes) goes into the trade-offs. For a mod of a game that exists, where a player's own machine runs the simulation, there are [relay rooms](./relay).
 
 ## What else is in the box
 

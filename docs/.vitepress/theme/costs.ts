@@ -99,14 +99,15 @@ export const breakEven = (game: Pick<Game, "timerPerMove" | "saveEverySeconds">)
   );
 export const breakEvenMovesAMinute = breakEven({ timerPerMove: false, saveEverySeconds: room.saveEverySeconds });
 
-/** How a room runs: asleep between moves, or ticking for the whole match. */
-export type Runs = "event" | "sync" | "lockstep" | "asked";
+/** How a room runs: asleep between moves, ticking for the whole match, or passing packets on. */
+export type Runs = "event" | "sync" | "lockstep" | "asked" | "relay";
 
 export const runsNames: Record<Runs, string> = {
   event: "Event mode",
   sync: "State sync",
   lockstep: "Lockstep",
   asked: "Lockstep, players' clock",
+  relay: "Relay",
 };
 
 export interface Game {
@@ -187,7 +188,8 @@ export function estimate(game: Game, askSeconds = room.askSeconds): Estimate {
   if (game.runs === "event") {
     secondsAwake = Math.min(matchSeconds, moves * room.wakeSeconds);
     rowsPerMatch += moves * (room.rowsPerMove + (game.timerPerMove ? room.rowsPerTimer : 0));
-  } else {
+  } else if (game.runs !== "relay") {
+    // A relay saves nothing but who is there, and packets reach it all the time.
     // A save on a schedule; with players asking for the turns it is the turn counter's checkpoint.
     rowsPerMatch += (matchSeconds / Math.max(1, game.saveEverySeconds)) * room.rowsPerSave;
   }
@@ -359,6 +361,12 @@ export const presets: Preset[] = [
     name: "Auto-battler",
     about: "60 matches a day. Eight players, half an hour, two decisions a minute each; the fights play out on the screens.",
     game: { ...assumed, runs: "event", matchesPerDay: 60, playersPerMatch: 8, matchMinutes: 30, messagesPerMinute: 2 },
+  },
+  {
+    id: "relay",
+    name: "Modded world",
+    about: "20 evenings a day on worlds that a player hosts. Eight players for three hours, the host among them, 90 frames a second each on average.",
+    game: { ...assumed, runs: "relay", matchesPerDay: 20, playersPerMatch: 8, matchMinutes: 180, messagesPerMinute: 5400 },
   },
 ];
 

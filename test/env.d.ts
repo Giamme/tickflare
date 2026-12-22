@@ -46,6 +46,8 @@ declare namespace Cloudflare {
     RANDOM_TRACE: string;
     ZONES: DurableObjectNamespace<import("./worker").ZoneRoom>;
     EVENTZONES: DurableObjectNamespace<import("./worker").EventZoneRoom>;
+    RELAYS: DurableObjectNamespace<import("./worker").Relayed>;
+    CALMRELAYS: DurableObjectNamespace<import("./worker").CalmRelayed>;
     MATCHES: Queue<import("../src/protocol.js").MatchResult>;
     DB: D1Database;
     REPLAYS: R2Bucket;

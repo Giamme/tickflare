@@ -6,6 +6,7 @@
 | --- | --- |
 | `RoomClient` | Event mode and state sync rooms |
 | `LockstepClient` | [Lockstep](./lockstep) rooms |
+| `RelayClient` | [Relay](./relay) rooms |
 | `findMatch` | Waiting in a [matchmaking](./matchmaking) queue |
 | `AccountClient` | [Accounts](./accounts): guests, sign-up, data, leaderboards |
 | `Interpolator`, `BufferedInterpolator` | Smoothing positions between ticks: see [which to use](./state-sync#smoothing-on-the-client) |

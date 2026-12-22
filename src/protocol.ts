@@ -304,7 +304,12 @@ export interface RejectFrame {
 export interface ErrorFrame {
   /** Frame type. */
   t: "error";
-  /** `invalid_json`, `invalid_message`, `message_too_large`, `binary_not_supported` or `rate_limited`. */
+  /**
+   * `invalid_json`, `invalid_message`, `message_too_large`,
+   * `binary_not_supported` or `rate_limited`. From a relay room also
+   * `not_host`: a packet that was not for the host, from a player who may
+   * send to nobody else.
+   */
   reason: string;
 }
 
@@ -354,6 +359,12 @@ export const CloseCode = {
    * all connects again: this code is outside those it gives up on.
    */
   Silent: 4100,
+  /**
+   * A relay room could not pass a packet on, and ended the connection rather
+   * than carry on with one missing. The reason is `too_large`, `too_fast` or
+   * `invalid_packet`. The client may connect again.
+   */
+  PacketRefused: 4101,
 } as const;
 
 /** Sent by a matchmaker to every player of a match it has just put together. */

@@ -44,6 +44,7 @@ const guide: DefaultTheme.SidebarItem[] = [
       { text: "Choosing a mode", link: "/guide/sync-modes" },
       { text: "State sync", link: "/guide/state-sync" },
       { text: "Lockstep", link: "/guide/lockstep" },
+      { text: "Relay rooms", link: "/guide/relay" },
     ],
   },
   {
